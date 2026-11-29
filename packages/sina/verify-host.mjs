@@ -1,0 +1,40 @@
+// Run with the packaged Electron in Node mode; no desktop window is opened.
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { createSinaContract } from './rpc-contract.mjs';
+import { TYPERT } from './typert.host.js';
+const require = createRequire(join(process.resourcesPath, 'app.asar', 'dsh', 'package.json'));
+const { Context } = await import(pathToFileURL(require.resolve('@deepseek-ai/cordis')).href);
+const { default: SinaService } = await import('./index.js');
+const { default: Registry } = await import(pathToFileURL(require.resolve('@deepseek-ai/dsh-typert-registry')).href);
+const { default: Gateway } = await import(pathToFileURL(require.resolve('@deepseek-ai/dsh-api-gateway')).href);
+const ctx = new Context();
+const registry = new Registry(ctx);
+registry.register(TYPERT);
+registry.remotes.register(createSinaContract('client'));
+const gateway = new Gateway(ctx, {});
+const fiber = ctx.plugin(SinaService, { python: process.execPath, dataDir: join(process.cwd(), '.local', 'sina-host-fixture') });
+try {
+  await fiber.await();
+  assert.equal(ctx.sina.status().phase, 'stopped');
+  const signal = new AbortController().signal;
+  const peer = { id: 'sina-codec-fixture', principal: { kind: 'owner' }, signal };
+  const status = await gateway.dispatchRpc('sina/status', { args: {} }, signal, peer);
+  assert.equal(status.ok, true, JSON.stringify(status));
+  assert.equal(status.value.phase, 'stopped');
+  ctx.sina.runtime.start = async () => ({ phase: 'ready', url: 'http://127.0.0.1:5567' });
+  const started = await gateway.dispatchRpc('sina/start', { args: {} }, signal, peer);
+  assert.equal(started.ok, true, JSON.stringify(started));
+  assert.equal(started.value.phase, 'ready');
+  ctx.sina.runtime.start = async () => { throw new Error('Fixture interpreter unavailable'); };
+  const failed = await gateway.dispatchRpc('sina/start', { args: {} }, signal, peer);
+  assert.equal(failed.ok, true, JSON.stringify(failed));
+  assert.equal(failed.value.phase, 'failed');
+  assert.equal(failed.value.error, 'Fixture interpreter unavailable');
+  const codec = createSinaContract('client').descriptors[0].result;
+  assert.deepEqual(codec.decode(JSON.parse(JSON.stringify(codec.encode(started.value)))), started.value);
+  assert.throws(() => codec.create().parse({ phase: 'ready', url: 'https://example.com' }));
+  console.log('PASS: real DSH client registry accepts Sina codecs; gateway status/start dispatch and result round-trip pass. Startup result is a fixture; Python not launched.');
+} finally { await fiber.dispose(); }

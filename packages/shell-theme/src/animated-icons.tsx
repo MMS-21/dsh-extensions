@@ -1,7 +1,7 @@
 // Calendar Clock and Folder Plus supplied by the user, AnimateIcons / Lucide.
 // Author: Avijit Dey (@avijit07x). MIT; see THIRD-PARTY-NOTICES.md.
 "use client";
-import React,{forwardRef,useCallback,useImperativeHandle,useRef} from 'react';
+import React,{forwardRef,useCallback,useEffect,useImperativeHandle,useRef} from 'react';
 import type {HTMLAttributes} from 'react';
 import {LazyMotion,domMin,m,useAnimation,useReducedMotion} from 'motion/react';
 import type {Variants} from 'motion/react';
@@ -62,6 +62,32 @@ export const DatabaseIcon=forwardRef<AnimatedIconHandle,Props>(({onMouseEnter,on
  return <LazyMotion features={domMin} strict><m.div className={cn('inline-flex items-center justify-center',className)} onMouseEnter={handleEnter} onMouseLeave={handleLeave} {...props} style={{color,...props.style}}><m.svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" animate={controls} initial="normal"><m.ellipse cx="12" cy="5" rx="4" ry="1.3" variants={recordVariants}/><m.ellipse cx="12" cy="5" rx="9" ry="3" variants={lidVariants}/><m.g variants={bodyVariants} style={{transformBox:'view-box',originX:'12px',originY:'22px'}}><path d="M3 5V19A9 3 0 0 0 21 19V5"/></m.g><m.path d="M3 12A9 3 0 0 0 21 12" variants={ringVariants}/></m.svg></m.div></LazyMotion>;
 });
 DatabaseIcon.displayName='DatabaseIcon';
+
+// User-supplied CPU artwork. A running turn repeats the sequence until stopped.
+export const CpuIcon=forwardRef<AnimatedIconHandle,Props&{isRunning?:boolean}>(({onMouseEnter,onMouseLeave,className,size=24,duration=1,isAnimated=true,isRunning=false,color,...props},ref)=>{
+ const controls=useAnimation(),reduced=useReducedMotion(),isControlled=useRef(false);
+ useImperativeHandle(ref,()=>{isControlled.current=true;return{startAnimation:()=>reduced?controls.start('normal'):controls.start('animate'),stopAnimation:()=>controls.start('normal')};});
+ useEffect(()=>{controls.start(isRunning&&!reduced?'animate':'normal');},[controls,isRunning,reduced]);
+ const handleEnter=useCallback((e?:React.MouseEvent<HTMLDivElement>)=>{if(!isAnimated||reduced||isRunning)return;if(!isControlled.current)controls.start('animate');else onMouseEnter?.(e as any);},[controls,reduced,isAnimated,isRunning,onMouseEnter]);
+ const handleLeave=useCallback((e?:React.MouseEvent<HTMLDivElement>)=>{if(isRunning)return;if(!isControlled.current)controls.start('normal');else onMouseLeave?.(e as any);},[controls,isRunning,onMouseLeave]);
+ const loop={repeat:Infinity,repeatType:'loop' as const};
+ const chipVariants:Variants={normal:{scale:1},animate:{scale:[1,1.05,.97,1],transition:{duration:.6*duration,ease:'easeInOut',times:[0,.35,.7,1],...loop}}};
+ const pinVariants=(delay:number):Variants=>({normal:{opacity:1},animate:{opacity:[1,.1,1],transition:{duration:.9*duration,ease:'easeInOut',delay:delay*duration,...loop}}});
+ const coreVariants:Variants={normal:{scale:1},animate:{scale:[1,1.35,1],transition:{duration:.8*duration,ease:'easeInOut',delay:.2*duration,...loop}}};
+ return <LazyMotion features={domMin} strict><m.div className={cn('inline-flex items-center justify-center',className)} onMouseEnter={handleEnter} onMouseLeave={handleLeave} {...props} style={{color,...props.style}}><m.svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" animate={controls} initial="normal">
+  <m.path d="M4 12C4 8.22876 4 6.34315 5.17157 5.17157C6.34315 4 8.22876 4 12 4C15.7712 4 17.6569 4 18.8284 5.17157C20 6.34315 20 8.22876 20 12C20 15.7712 20 17.6569 18.8284 18.8284C17.6569 20 15.7712 20 12 20C8.22876 20 6.34315 20 5.17157 18.8284C4 17.6569 4 15.7712 4 12Z" variants={chipVariants} style={{transformBox:'view-box',originX:'12px',originY:'12px'}}/>
+  <m.path d="M9.5 2V4" variants={pinVariants(0)}/><m.path d="M14.5 2V4" variants={pinVariants(.08)}/><m.path d="M22 9.5L20 9.5" variants={pinVariants(.16)}/><m.path d="M22 14.5L20 14.5" variants={pinVariants(.24)}/><m.path d="M14.5 20V22" variants={pinVariants(.32)}/><m.path d="M9.5 20V22" variants={pinVariants(.4)}/><m.path d="M4 14.5L2 14.5" variants={pinVariants(.48)}/><m.path d="M4 9.5L2 9.5" variants={pinVariants(.56)}/>
+  <m.path d="M13 9L9 13" variants={coreVariants} style={{transformBox:'view-box',originX:'11px',originY:'11px'}}/><m.path d="M15 13L13 15" variants={coreVariants} style={{transformBox:'view-box',originX:'14px',originY:'14px'}}/>
+ </m.svg></m.div></LazyMotion>;
+});
+CpuIcon.displayName='CpuIcon';
+
+export function mountCpuIcon(node:HTMLElement){
+ const root=createRoot(node);
+ const setRunning=(isRunning:boolean)=>root.render(React.createElement(CpuIcon,{size:18,duration:1,isRunning}));
+ setRunning(false);
+ return {setRunning,dispose:()=>root.unmount()};
+}
 
 export function mountAnimatedIcons(){
  if(typeof document.querySelectorAll!=='function'||typeof MutationObserver==='undefined')return()=>{};
