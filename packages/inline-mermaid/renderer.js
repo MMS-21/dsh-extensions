@@ -7,16 +7,20 @@ mermaid.initialize({
   flowchart:{nodeSpacing:28, rankSpacing:30, padding:13, diagramPadding:8, curve:'linear', wrappingWidth:180},
   themeVariables:{
     darkMode:true, background:'#131316',
-    primaryColor:'#20243a', primaryTextColor:'#ebedff', primaryBorderColor:'#484e6a',
-    lineColor:'#8c96b2', secondaryColor:'#292d48', tertiaryColor:'#1a1e30',
-    edgeLabelBackground:'#1b2032', fontFamily:'system-ui, sans-serif', fontSize:'15px',
+    primaryColor:'#164e63', primaryTextColor:'#f0fdfa', primaryBorderColor:'#22d3ee',
+    secondaryColor:'#4c1d95', secondaryTextColor:'#f5f3ff', secondaryBorderColor:'#a78bfa',
+    tertiaryColor:'#713f12', tertiaryTextColor:'#fffbeb', tertiaryBorderColor:'#fbbf24',
+    lineColor:'#94a3b8', edgeLabelBackground:'#1b2032',
+    fontFamily:'system-ui, sans-serif', fontSize:'15px',
   },
 });
 
 function prepareDiagram(svg) {
   const doc = new DOMParser().parseFromString(svg, 'image/svg+xml');
   const root = doc.documentElement;
-  const width = Number(root.getAttribute('viewBox')?.trim().split(/\s+/)[2]);
+  const [, , rawWidth, rawHeight] = root.getAttribute('viewBox')?.trim().split(/\s+/) ?? [];
+  const width = Number(rawWidth);
+  const height = Number(rawHeight);
   if (root.getAttribute('aria-roledescription') === 'flowchart-v2') {
     for (const node of doc.querySelectorAll('g.node > rect')) {
       if (!node.hasAttribute('rx') || Number(node.getAttribute('rx')) === 0) {
@@ -26,7 +30,7 @@ function prepareDiagram(svg) {
     }
     svg = new XMLSerializer().serializeToString(doc);
   }
-  return {svg, width};
+  return {svg, width, height};
 }
 
 window.addEventListener('message', async event => {
