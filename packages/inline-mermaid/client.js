@@ -16,15 +16,16 @@ const styleText = `
     max-width: calc(100vw - 1rem); border: 1px solid #3b3d49; border-radius: .7rem; color: #ececf3;
     background: #24252d; box-shadow: 0 6px 20px rgb(0 0 0 / 30%); }
   .dsh-inline-mermaid-menu button { display: block; width: 100%; text-align: left; }
-  .dsh-inline-mermaid-canvas { overflow-x: auto; }
-  .dsh-inline-mermaid img { display: block; width: 100%; height: auto; max-height: 32rem; object-fit: contain;
-    margin: .45rem auto; }
-  .dsh-inline-mermaid-canvas img { min-width: var(--dsh-mermaid-min-width, 0px); }
+  .dsh-inline-mermaid-canvas { max-width: 100%; }
+  .dsh-inline-mermaid-canvas img { display: block;
+    width: min(100%, var(--dsh-mermaid-width, 100%), calc(65vh * var(--dsh-mermaid-aspect, 1)));
+    height: auto; margin: .45rem auto; }
   .dsh-inline-mermaid [hidden] { display: none; }
   .dsh-inline-mermaid dialog { box-sizing: border-box; width: min(1100px, calc(100vw - 2rem)); max-height: 90vh;
     padding: 1rem; color: #e1e4f3; background: #131316; border: 1px solid #484e6a; border-radius: .65rem; }
   .dsh-inline-mermaid dialog::backdrop { background: rgb(0 0 0 / 70%); }
-  .dsh-inline-mermaid dialog img { max-height: 72vh; }
+  .dsh-inline-mermaid dialog img { display: block; max-width: 100%; max-height: 72vh;
+    margin: auto; object-fit: contain; }
 `;
 
 function readBlock(block) {
@@ -100,7 +101,7 @@ function createRenderer() {
   }};
 }
 
-function mountDiagram(block, source, {svg, width}) {
+function mountDiagram(block, source, {svg, width, height}) {
   const figure = document.createElement('figure');
   figure.className = 'dsh-inline-mermaid';
   const controls = document.createElement('div');
@@ -144,7 +145,10 @@ function mountDiagram(block, source, {svg, width}) {
   canvas.setAttribute('role', 'region');
   canvas.setAttribute('aria-label', 'Inline Mermaid diagram');
   if (Number.isFinite(width) && width > 0) {
-    canvas.style.setProperty('--dsh-mermaid-min-width', `${Math.min(1600, Math.round(width * .85))}px`);
+    canvas.style.setProperty('--dsh-mermaid-width', `${Math.ceil(width)}px`);
+    if (Number.isFinite(height) && height > 0) {
+      canvas.style.setProperty('--dsh-mermaid-aspect', String(width / height));
+    }
   }
   canvas.append(image);
   const expand = document.createElement('button');

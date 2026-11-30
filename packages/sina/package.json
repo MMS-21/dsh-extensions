@@ -1,0 +1,50 @@
+{
+  "name": "@local/dsh-sina",
+  "version": "0.3.7-native-preview",
+  "private": true,
+  "type": "module",
+  "description": "Native Sina analytics with the approved Data Formulator interface and DSH sessions",
+  "scripts": {
+    "build": "node build-approved.mjs && node build-approved-client.mjs",
+    "build:approved-client": "node build-approved-client.mjs",
+    "build:native": "node build-native-client.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "test:e2e": "e2e run"
+  },
+  "exports": {
+    ".": "./native/approved-host.mjs",
+    "./client": "./native/approved-client.js",
+    "./native": "./native/host.mjs",
+    "./native-agent": "./native/agent.mjs",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "README.md",
+    "VALIDATION.md",
+    "cordis.patch.yml",
+    "UPSTREAM-LICENSE.txt",
+    "native/"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-api-session-controller",
+        "@deepseek-ai/dsh-api-workspace-controller",
+        "@deepseek-ai/dsh-client-ui-workspace",
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-theme"
+      ]
+    }
+  },
+  "devDependencies": {
+    "@e2e-dev/web": "0.16.0",
+    "e2e": "0.23.1"
+  }
+}

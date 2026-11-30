@@ -4,6 +4,12 @@ Inline Mermaid renders `mermaid` and `mmd` code fences in the DSH chat. It
 waits briefly for the source to settle, preserves the original DSH code block
 and Copy control, and leaves the source visible if rendering fails. A button
 switches between the diagram and the source.
+The diagram keeps its natural SVG width when there is room and shrinks to fit
+both the chat message width and the window height. The expanded view remains
+available for large diagrams.
+The plugin tells the DSH agent to use Mermaid `classDef` and `class` statements
+when colors help explain a diagram. Mermaid's styling is part of the code
+fence, so the agent can pick colors without a separate rendering tool.
 
 Mermaid is bundled locally. Diagrams are rendered in a sandboxed frame with a
 restrictive content security policy and shown as SVG images. The frame has no
