@@ -1,0 +1,4 @@
+.e2e/
+native/approved/view.cjs
+native/approved/view.css
+native/approved/module.js

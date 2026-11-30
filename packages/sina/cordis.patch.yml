@@ -1,0 +1,3 @@
+- insert:
+    - id: sina
+      name: '@local/dsh-sina'

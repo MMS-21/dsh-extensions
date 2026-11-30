@@ -1,0 +1,14 @@
+import { readFile, writeFile } from 'node:fs/promises';
+import { createSinaContract } from './rpc-contract.mjs';
+import { createExperienceSwitcher, experienceSwitcherCss } from './native/experience-switcher.mjs';
+const url = new URL('./client.js', import.meta.url);
+const source = await readFile(url, 'utf8');
+const start = source.indexOf('  // BEGIN GENERATED RPC');
+const end = source.indexOf('  // END GENERATED RPC');
+if (start < 0 || end < start) throw new Error('Missing browser RPC markers.');
+let output = source.slice(0, start) + '  // BEGIN GENERATED RPC\n  const descriptor = (' + createSinaContract.toString() + ')("client");\n' + source.slice(end);
+const componentStart = output.indexOf('  // BEGIN GENERATED SWITCHER');
+const componentEnd = output.indexOf('  // END GENERATED SWITCHER');
+if (componentStart < 0 || componentEnd < componentStart) throw new Error('Missing switcher generation markers.');
+output = output.slice(0, componentStart) + '  // BEGIN GENERATED SWITCHER\n  const ExperienceSwitcher = (' + createExperienceSwitcher.toString() + ')(React);\n  const experienceCss = ' + JSON.stringify(experienceSwitcherCss) + ';\n' + output.slice(componentEnd);
+await writeFile(url, output);

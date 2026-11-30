@@ -1,0 +1,3 @@
+- insert:
+    - id: streaming-text
+      name: '@local/dsh-streaming-text'
