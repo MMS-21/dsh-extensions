@@ -3,6 +3,13 @@
 A ChatGPT-inspired styling layer for DSH's left sidebar. Uses native system
 fonts, 14px navigation labels, 36px expanded navigation targets, 10px row
 corners, theme-aware hover colors, keyboard focus and reduced-motion support.
+The expanded sidebar defaults to 220px. Its resize handle keeps an invisible
+hit area and reveals the divider on hover or drag.
+
+The conversation header keeps a single compact title row. A CPU button opens
+Trajectory and animates throughout a working agent turn. A Back to Chat button
+appears in Trajectory. The single More actions button includes Conversation
+views, which opens DSH's native views menu.
 
 Composer pass: 24px rounded surface (20px on narrow windows), aligned draft and
 placeholder padding, native fonts, a 32px attachment control, neutral send

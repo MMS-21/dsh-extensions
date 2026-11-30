@@ -1,0 +1,40 @@
+- id: stock-prices
+  title: Stock Prices
+  description: Stock prices for different companies
+  preview: /api/sina-approved/assets/screenshot-stock-price-live-thumbnail.webp
+  workspace: /api/sina-approved/assets/demo_stock-prices.zip
+  live: false
+  follow_ups:
+    - Which stock had the biggest one-day drop?
+    - Compare trading volume for NVDA and MSFT over time.
+    - Show weekly returns for each stock.
+- id: gas-prices
+  title: Gas Prices
+  description: Weekly gas prices across different grades and formulations
+  preview: /api/sina-approved/assets/gas_prices-thumbnail.webp
+  workspace: /api/sina-approved/assets/demo_gas-prices.zip
+  live: false
+  follow_ups:
+    - How do diesel prices compare with regular gasoline?
+    - When did gas prices peak?
+    - Show the average price each year by grade.
+- id: global-energy
+  title: Global Energy
+  description: Global energy consumption and CO2 emissions data
+  preview: /api/sina-approved/assets/global_energy-thumbnail.webp
+  workspace: /api/sina-approved/assets/demo_global-energy.zip
+  live: false
+  follow_ups:
+    - Which countries grew renewable electricity the most?
+    - How has nuclear power changed in France and Germany?
+    - Which countries emitted the most CO2 in 2020?
+- id: movies
+  title: Movies
+  description: Analyze movie performance, budgets, and ratings data
+  preview: /api/sina-approved/assets/movies-thumbnail.webp
+  workspace: /api/sina-approved/assets/demo_movies.zip
+  live: false
+  follow_ups:
+    - Which genres earn the most worldwide?
+    - Do higher IMDB ratings mean more box office?
+    - Which directors have the most hits?
