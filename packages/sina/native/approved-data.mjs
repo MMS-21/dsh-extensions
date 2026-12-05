@@ -80,10 +80,10 @@ export function createApprovedDataAdapter({store,journal}){
       for(const[name,version]of Object.entries(view.aliases)){
         const data=await store.readDataset(version);references.push({name,version,schema:data.schema,rowCount:data.rowCount});
       }
-      return{references};
+      return{references,revision:view.revision};
     }
     if(path==='/api/sina-native/chart-edits'){
-      if(method==='GET')return{charts:view.chartEdits||{}};
+      if(method==='GET')return{charts:view.chartEdits||{},revision:view.revision};
       if(method!=='POST'||!body.charts||typeof body.charts!=='object'||Array.isArray(body.charts))throw new Error('Invalid chart edits.');
       const charts={};
       for(const [id,chart] of Object.entries(body.charts)){
@@ -91,7 +91,9 @@ export function createApprovedDataAdapter({store,journal}){
         charts[id]=chart;
       }
       if(JSON.stringify(charts).length>256000)throw new Error('Chart edits exceed the native view limit.');
-      await save({...view,chartEdits:charts});return{saved:true};
+      if(body.base_revision!==undefined&&body.base_revision!==view.revision)throw new Error('This analytical view changed; reload it before saving.');
+      const revision=view.revision+1;
+      await save({...view,chartEdits:charts,revision});return{saved:true,revision};
     }
     if(path==='/api/tables/list-tables'){
       const tables=[];for(const[name,version]of Object.entries(view.aliases))tables.push(metadata(name,await store.readDataset(version)));return{tables};
