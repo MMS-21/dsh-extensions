@@ -44,6 +44,7 @@ export function normalizeSpec(args) {
       || !target[0] || !Number.isSafeInteger(target[1]) || target[1] < 1) fail('revisionOf must be the saved artifact revision reference');
     return {...spec, placement: 'artifact', revisionOf: target};
   }
-  return args.placement === 'artifact' || (args.placement === undefined && isDashboardLibrary(args.library))
-    ? {...spec, placement: 'artifact'} : spec;
+  if (args.placement === 'artifact' && isDashboardLibrary(args.library))
+    fail('Dashboards render inline. For a sidebar dashboard, generate a workspace HTML file and deliver it with present.');
+  return args.placement === 'artifact' ? {...spec, placement: 'artifact'} : spec;
 }

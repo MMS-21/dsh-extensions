@@ -29,7 +29,10 @@ test('placement is validated and existing inline specs keep their stored format'
   assert.equal(normalizeSpec({lang, placement:'artifact'}).placement, 'artifact');
   assert.deepEqual(normalizeSpec({lang, placement:'inline'}), normalizeSpec({lang}));
   const dashboard = {lang:'root = Dashboard([])', library:'dashboard'};
-  assert.equal(normalizeSpec(dashboard).placement, 'artifact');
+  for (const library of ['dashboard', 'dashboard-v2']) {
+    assert.equal(normalizeSpec({...dashboard, library}).placement, undefined);
+    assert.throws(() => normalizeSpec({...dashboard, library, placement:'artifact'}), /workspace HTML file.*present/);
+  }
   assert.equal(normalizeSpec({...dashboard, placement:'inline'}).placement, undefined);
   assert.throws(() => normalizeSpec({lang, placement:'fullscreen'}), /placement/);
 });

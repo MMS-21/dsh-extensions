@@ -98,7 +98,7 @@ export function createLegacyExports(openuiRuntime, require) {
       const {sessionId, callId, phase} = props;
       const sidebar = ctx && optionalSeat(ctx, 'sidebarRight');
       const failure = props.block?.isError || props.block?.error;
-      const wantsDraft = placement === 'artifact' || (phase === 'start' && placement === undefined && isDashboardLibrary(library));
+      const wantsDraft = placement === 'artifact' && !isDashboardLibrary(library);
       const eligible = Boolean(sidebar && sessionId && callId && wantsDraft && openuiRuntime.updatePresentationDraft);
       useEffect(() => {
         if (phase === 'result' && failure && sessionId && callId) {
@@ -191,6 +191,7 @@ export function createLegacyExports(openuiRuntime, require) {
         const registerPresentation = openuiRuntime.registerPresentation;
         const canOpen = Boolean(sidebarRight && sessionId && callId && registerPresentation);
         const opensBesideChat = canOpen && spec.placement === 'artifact';
+        const inlineDashboard = !opensBesideChat && isDashboardLibrary(spec.library);
         const openInSidebar = () => {
           if (!canOpen) return;
           const contentId = registerPresentation(spec, spec.title, callId, sessionId, selection);
@@ -210,7 +211,7 @@ export function createLegacyExports(openuiRuntime, require) {
           opensBesideChat
             ? React.createElement("strong", null, spec.title || "Interactive view")
             : React.createElement(RenderUi, {spec, actionBridge: openuiRuntime.createActionBridge(ctx, sessionId), toolBridge, selection}),
-          canOpen ? React.createElement("div", {className: "dsh-artifact-actions"},
+          canOpen && !inlineDashboard ? React.createElement("div", {className: "dsh-artifact-actions"},
             React.createElement("button", {type: "button", onClick: openInSidebar, className: "dsh-artifact-button"},
               opensBesideChat ? "Open artifact" : "Open in sidebar"),
           ) : null,

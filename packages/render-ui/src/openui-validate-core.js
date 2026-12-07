@@ -36,17 +36,18 @@ function formatParserErrors(errors) {
 export function createNormalizer(schema, root, meta) {
   const parser = createParser(schema, root);
   const fail = message => { throw new TypeError('Invalid OpenUI: '+message); };
-  function checkKnownKeys(value, rule, depth=0) {
+  function checkKnownKeys(value, rule, depth=0, location='root') {
+    const failAt = message => fail(location + ': ' + message);
     if(depth > MAX_DEPTH)fail(`schema traversal exceeds depth limit (${MAX_DEPTH})`);
     // AST nodes (action steps, state refs, etc.) are validated by the parser itself.
     if (value && typeof value === 'object' && !Array.isArray(value) && AST_KINDS.has(value.k)) {
       if (value.k === 'Comp') {
-        (value.args || []).forEach(v => checkKnownKeys(v, undefined, depth+1));
-        Object.values(value.mappedProps || {}).forEach(v => checkKnownKeys(v, undefined, depth+1));
+        (value.args || []).forEach(v => checkKnownKeys(v, undefined, depth+1, location));
+        Object.values(value.mappedProps || {}).forEach(v => checkKnownKeys(v, undefined, depth+1, location));
       } else if (value.k === 'Arr') {
-        (value.els || []).forEach(v => checkKnownKeys(v, undefined, depth+1));
+        (value.els || []).forEach(v => checkKnownKeys(v, undefined, depth+1, location));
       } else if (value.k === 'Obj') {
-        (value.entries || []).forEach(([,v]) => checkKnownKeys(v, undefined, depth+1));
+        (value.entries || []).forEach(([,v]) => checkKnownKeys(v, undefined, depth+1, location));
       }
       return;
     }
@@ -57,41 +58,42 @@ export function createNormalizer(schema, root, meta) {
       if(alternatives){
         const kind=value===null?'null':typeof value;
         const candidates=alternatives.filter(r=>r.$ref || r.type===kind || (kind==='number'&&r.type==='integer'));
-        for(const candidate of candidates){try{checkKnownKeys(value,candidate,depth+1);return;}catch{}}
-        if(candidates.length)fail('value exceeds allowed schema bounds');
+        for(const candidate of candidates){try{checkKnownKeys(value,candidate,depth+1,location);return;}catch{}}
+        if(candidates.length)failAt('value exceeds allowed schema bounds');
       }
-      if(rule.enum && !rule.enum.includes(value))fail('value is outside the allowed enum');
+      if(rule.enum && !rule.enum.includes(value))failAt('value is outside the allowed enum');
       if(typeof value==='string') {
-        if(rule.maxLength!==undefined && value.length>rule.maxLength)fail('string exceeds schema limit');
-        if(rule.minLength!==undefined && value.length<rule.minLength)fail('string is shorter than schema minimum');
-        if(rule.pattern && !new RegExp(rule.pattern).test(value))fail('string does not match required format');
+        if(rule.maxLength!==undefined && value.length>rule.maxLength)failAt('string exceeds schema limit');
+        if(rule.minLength!==undefined && value.length<rule.minLength)failAt('string is shorter than schema minimum');
+        if(rule.pattern && !new RegExp(rule.pattern).test(value))failAt('string does not match required format');
       }
       if(typeof value==='number') {
-        if(!Number.isFinite(value))fail('numbers must be finite');
-        if(rule.minimum!==undefined&&value<rule.minimum || rule.maximum!==undefined&&value>rule.maximum)fail('number exceeds schema bounds');
-        if(rule.exclusiveMinimum!==undefined&&value<=rule.exclusiveMinimum || rule.exclusiveMaximum!==undefined&&value>=rule.exclusiveMaximum)fail('number exceeds exclusive schema bounds');
-        if(rule.type==='integer'&&!Number.isInteger(value))fail('integer required');
+        if(!Number.isFinite(value))failAt('numbers must be finite');
+        if(rule.minimum!==undefined&&value<rule.minimum || rule.maximum!==undefined&&value>rule.maximum)failAt('number exceeds schema bounds');
+        if(rule.exclusiveMinimum!==undefined&&value<=rule.exclusiveMinimum || rule.exclusiveMaximum!==undefined&&value>=rule.exclusiveMaximum)failAt('number exceeds exclusive schema bounds');
+        if(rule.type==='integer'&&!Number.isInteger(value))failAt('integer required');
       }
       return;
     }
     if(value.type==='element' && typeof value.typeName==='string') {
       const definition=schema.$defs?.[value.typeName];
-      if(!definition)fail('unknown component '+value.typeName);
-      checkKnownKeys(value.props,definition,depth+1);return;
+      if(!definition)failAt('unknown component '+value.typeName);
+      const component = [value.statementId, value.typeName].filter(Boolean).join(' → ');
+      checkKnownKeys(value.props,definition,depth+1,component);return;
     }
     if(!rule)return;
     if(rule.$ref?.startsWith('#/$defs/'))rule=schema.$defs?.[rule.$ref.slice(8)] || rule;
     const unions=rule.anyOf || rule.oneOf;
     if(unions) {
       const eligible=unions.filter(r=>r.$ref || (Array.isArray(value)?r.type==='array':r.type==='object'||r.properties));
-      for(const r of eligible) {try {checkKnownKeys(value,r,depth+1);return;}catch {}}
-      if(eligible.length)fail('data keys do not match any allowed schema');
+      for(const r of eligible) {try {checkKnownKeys(value,r,depth+1,location);return;}catch {}}
+      if(eligible.length)failAt('data keys do not match any allowed schema');
     }
-    if(Array.isArray(value)) {if(rule.maxItems!==undefined&&value.length>rule.maxItems)fail('array exceeds schema limit');value.forEach(v=>checkKnownKeys(v,rule.items,depth+1));return;}
+    if(Array.isArray(value)) {if(rule.maxItems!==undefined&&value.length>rule.maxItems)failAt('array exceeds schema limit');value.forEach((v,index)=>checkKnownKeys(v,rule.items,depth+1,location+'/'+index));return;}
     if(rule.properties) {
       for(const [key,child] of Object.entries(value)) {
-        if(!(key in rule.properties) && rule.additionalProperties===false)fail('unknown property '+key);
-        checkKnownKeys(child,rule.properties[key] || (typeof rule.additionalProperties==='object'?rule.additionalProperties:undefined),depth+1);
+        if(!(key in rule.properties) && rule.additionalProperties===false)failAt('unknown property '+key);
+        checkKnownKeys(child,rule.properties[key] || (typeof rule.additionalProperties==='object'?rule.additionalProperties:undefined),depth+1,location+'/'+key);
       }
     }
   }

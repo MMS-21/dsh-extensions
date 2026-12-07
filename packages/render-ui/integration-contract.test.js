@@ -84,7 +84,9 @@ test('dashboard specs render through the dashboard view',()=>{
   const f=fixture();
   const spec={view:'openui',format:'openui-lang',library:'dashboard',libraryVersion:'dsh-openui-dashboard-1',lang:'root = Dashboard([])'};
   const Inline=f.registrations.get('conversation.chat.node');
-  const rendered=Inline({node:{data:{spec}},sessionId:'s'});
+  const rendered=Inline({node:{data:{spec,callId:'dashboard',time:Date.now()}},sessionId:'s'});
+  assert.equal(rendered.children[1],null);
+  assert.deepEqual(f.sidebarOpened,[]);
   const boundary=rendered.children[0].type(rendered.children[0].props);
   assert.equal(boundary.children[0].type,f.DashboardView);
   assert.equal(boundary.children[0].props.spec,spec);
@@ -93,7 +95,8 @@ test('dashboard specs render through the dashboard view',()=>{
 test('dashboard streaming preview uses the dashboard view',()=>{
   const f=fixture();
   const Receipt=f.registrations.get('tool.call.toolview');
-  const preview=Receipt({phase:'preparing',block:{args:{lang:'root = Dashboard([',library:'dashboard'}}});
+  const preview=Receipt({phase:'start',sessionId:'s',callId:'dashboard',block:{args:{lang:'root = Dashboard([',library:'dashboard'}}});
+  assert.deepEqual(f.sidebarOpened,[]);
   const view=preview.children[0];
   assert.equal(view.type,f.DashboardView);
   assert.equal(view.props.spec.library,'dashboard');
