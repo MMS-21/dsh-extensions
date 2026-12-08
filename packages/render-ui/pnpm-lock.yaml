@@ -15,8 +15,8 @@ importers:
         specifier: 0.2.2-rc.5
         version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)
       '@openuidev/dashboard-library':
-        specifier: 1.0.2
-        version: 1.0.2(@types/react@19.3.0)(csstype@3.2.3)(react-dom@19.3.1(react@19.3.1))(react-is@19.3.1)(react@19.3.1)(redux@5.0.1)(zod@4.6.7)(zustand@4.5.7(@types/react@19.3.0)(immer@11.2.10)(react@19.3.1))
+        specifier: 1.1.1
+        version: 1.1.1(@types/react@19.3.0)(csstype@3.2.3)(react-dom@19.3.1(react@19.3.1))(react-is@19.3.1)(react@19.3.1)(redux@5.0.1)(zod@4.6.7)(zustand@4.5.7(@types/react@19.3.0)(immer@11.2.10)(react@19.3.1))
       '@openuidev/dashboard-library-legacy':
         specifier: npm:@openuidev/dashboard-library@0.0.1
         version: '@openuidev/dashboard-library@0.0.1(@types/react@19.3.0)(csstype@3.2.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(zod@4.6.7)(zustand@4.5.7(@types/react@19.3.0)(immer@11.2.10)(react@19.3.1))'
@@ -368,8 +368,8 @@ packages:
       react: ^18.3.1 || ^19.0.0
       zod: ^3.25.0 || ^4.0.0
 
-  '@openuidev/dashboard-library@1.0.2':
-    resolution: {integrity: sha512-kUl1bzuoW+Ls3u88mRuNooJlBlvWuDybocyQLSzMD3tap/HcLZ1K+SK83UpS2ab2MjNwNnIvaWyv+lJQbYqYgA==}
+  '@openuidev/dashboard-library@1.1.1':
+    resolution: {integrity: sha512-THqInvRH8tzEVTfPUFkNepUgO5Zs+Uss4GDDjqGzL/6fHhVsax+2bKn5aGyvWyTunbH+kyCPspH5dWVA4fgyGA==}
     engines: {node: ^20.19.0 || >=22.12.0}
     peerDependencies:
       react: ^18.3.1 || ^19.0.0
@@ -2004,7 +2004,7 @@ snapshots:
       - supports-color
       - zustand
 
-  '@openuidev/dashboard-library@1.0.2(@types/react@19.3.0)(csstype@3.2.3)(react-dom@19.3.1(react@19.3.1))(react-is@19.3.1)(react@19.3.1)(redux@5.0.1)(zod@4.6.7)(zustand@4.5.7(@types/react@19.3.0)(immer@11.2.10)(react@19.3.1))':
+  '@openuidev/dashboard-library@1.1.1(@types/react@19.3.0)(csstype@3.2.3)(react-dom@19.3.1(react@19.3.1))(react-is@19.3.1)(react@19.3.1)(redux@5.0.1)(zod@4.6.7)(zustand@4.5.7(@types/react@19.3.0)(immer@11.2.10)(react@19.3.1))':
     dependencies:
       '@openuidev/react-components': 0.0.5(@types/react@19.3.0)(csstype@3.2.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(zod@4.6.7)(zustand@4.5.7(@types/react@19.3.0)(immer@11.2.10)(react@19.3.1))
       '@openuidev/react-lang': 1.2.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(zod@4.6.7)
