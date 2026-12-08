@@ -549,6 +549,37 @@ html[data-windows-titlebar] .mP3x-q_frame[data-shell-sidebar-width] .mP3x-q_hand
    controls use fixed positioning and CSS anchors. Keep all content opaque. */
 @supports (backdrop-filter: blur(1px)) and (background: color-mix(in srgb, white, transparent)) {
   @media (prefers-reduced-transparency: no-preference) and (forced-colors: none) {
+    [data-plugin-bar][data-natural]::before {
+      background: transparent;
+    }
+    [data-plugin-bar][data-natural][data-compact]::before {
+      background: color-mix(in srgb, var(--dsw-alias-bg-base) var(--dsh-wallpaper-content, 38%), transparent);
+      backdrop-filter: blur(20px) saturate(125%);
+    }
+    :is([data-windows-titlebar], [data-dsh-wallpaper]) .mP3x-q_mainPanel[data-global-panel]:has(:is([data-plugin-panel], [data-testid="task-manager-page"])) {
+      background: color-mix(in srgb, var(--dsw-alias-bg-base) var(--dsh-wallpaper-content, 38%), transparent);
+    }
+    :is([data-windows-titlebar], [data-dsh-wallpaper]) [data-testid="task-manager-page"] {
+      background: transparent;
+    }
+    :is([data-plugin-toolbar], [data-testid="task-manager-page"] [class*="_creationActions"]) button[class*="_primary_"] {
+      background: color-mix(in srgb, var(--dsw-alias-button-primary-fill) 84%, transparent);
+    }
+    :is([data-plugin-toolbar], [data-testid="task-manager-page"] [class*="_creationActions"]) button[class*="_primary_"]:is(:hover, [aria-expanded="true"]):not(:disabled) {
+      background: color-mix(in srgb, var(--dsw-alias-button-primary-hover) 94%, transparent);
+    }
+    [data-plugin-toolbar] button[class*="_outline_"] {
+      background: color-mix(in srgb, var(--dsw-alias-bg-layer-3) 32%, transparent);
+    }
+    [data-plugin-toolbar] button[class*="_outline_"]:hover:not(:disabled) {
+      background: var(--dsw-alias-interactive-bg-hover);
+    }
+    [data-plugin-header-part="tabs"] [role="tablist"] {
+      background: color-mix(in srgb, var(--dsw-alias-bg-module-platform) 38%, transparent);
+    }
+    [data-plugin-header-part="tabs"] [role="tablist"] > span[aria-hidden="true"] {
+      background: color-mix(in srgb, var(--dsw-alias-bg-layer-3) 52%, transparent);
+    }
     .wtg9ga_root,
     html[data-windows-titlebar] .wtg9ga_root:not(.wtg9ga_collapsed):not([role="dialog"]),
     html[data-windows-titlebar] .wtg9ga_root.wtg9ga_collapsed:not([role="dialog"]) {
