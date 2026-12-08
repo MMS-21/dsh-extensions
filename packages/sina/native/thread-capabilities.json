@@ -1,0 +1,90 @@
+{
+  "format": 1,
+  "target": {
+    "sinaVersion": "0.3.7-native-preview",
+    "sourceCommit": "6e935a9d0dc1851b618bd4d0f7a2e4405850b662",
+    "electronVersion": "44.7.0",
+    "dshVersion": "0.2.2-rc.5",
+    "appAsarSha256": "8932e6ae2d322629663a69859aabce07032abb0b96f1e5acbf1a008f2df30677"
+  },
+  "evidenceDate": "2026-11-30",
+  "capabilities": {
+    "membership": {
+      "state": "unverified",
+      "scope": "agent",
+      "evidence": [
+        "Isolated approved preset injection probe: scoped sessionController and workspaceRegistry service methods are present; authorization not established."
+      ],
+      "reason": "Scoped authorized session membership has not been demonstrated."
+    },
+    "history": {
+      "state": "unverified",
+      "scope": "agent",
+      "evidence": [
+        "Isolated approved preset injection probe: scoped sessionController and workspaceRegistry service methods are present; authorization not established."
+      ],
+      "reason": "Bounded authorized public event access and sequence semantics have not been demonstrated in agent scope."
+    },
+    "status": {
+      "state": "unverified",
+      "scope": "agent",
+      "evidence": [
+        "Isolated approved preset injection probe: scoped sessionController and workspaceRegistry service methods are present; authorization not established."
+      ],
+      "reason": "Scoped native lifecycle and activity ordering have not been demonstrated."
+    },
+    "viewIntent": {
+      "state": "unverified",
+      "scope": "agent",
+      "evidence": [],
+      "reason": "Originating view routing and acknowledgement have not been demonstrated."
+    },
+    "fork": {
+      "state": "unverified",
+      "scope": "agent",
+      "evidence": [
+        "native/approved-client-source.js uses browser remote.session.fork",
+        "Isolated approved preset injection probe: scoped sessionController and workspaceRegistry service methods are present; authorization not established."
+      ],
+      "reason": "Browser fork does not establish scoped authorization, exact boundary eligibility or recovery."
+    },
+    "create": {
+      "state": "unverified",
+      "scope": "agent",
+      "evidence": [
+        "validate-native-preset.mjs checks host sessionController.create is a function",
+        "Isolated approved preset injection probe: scoped sessionController and workspaceRegistry service methods are present; authorization not established."
+      ],
+      "reason": "Agent-scoped authorization and recovery have not been demonstrated."
+    },
+    "prompt": {
+      "state": "unverified",
+      "scope": "agent",
+      "evidence": [
+        "validate-native-preset.mjs checks host sessionController.prompt is a function",
+        "Isolated approved preset injection probe: scoped sessionController and workspaceRegistry service methods are present; authorization not established."
+      ],
+      "reason": "Cross-thread agent admission, receipts and policy have not been demonstrated."
+    },
+    "referenceRead": {
+      "state": "unverified",
+      "scope": "agent",
+      "evidence": [],
+      "reason": "Exact authorized public event and artifact version access has not been demonstrated."
+    },
+    "contextSubmit": {
+      "state": "unverified",
+      "scope": "agent",
+      "evidence": [],
+      "reason": "Native context submission and replay-safe receipts have not been demonstrated."
+    },
+    "writer": {
+      "state": "unverified",
+      "scope": "host",
+      "evidence": [
+        "Thread journal has a fixture-tested exclusive owner, but it is not coordinated with legacy metadata writers or activated by the production host."
+      ],
+      "reason": "Production-wide metadata ownership, migration and recovery are not qualified."
+    }
+  }
+}

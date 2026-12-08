@@ -1,0 +1,3 @@
+- insert:
+    - id: sina-canvas-fixture
+      name: '@local/dsh-sina-canvas-fixture'

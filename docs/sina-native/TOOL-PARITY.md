@@ -17,3 +17,9 @@ The first data store is deliberately bounded: 10,000 rows, 200 columns, 8 MiB in
 The native dataset tools register only in the Sina preset. Workspace identity is resolved from the executing native Session's membership, never from a model-supplied workspace ID. The current tools are exercised with fixture execution contexts; actual provider-selected tool invocation still needs the live workflow gate.
 
 Do not import upstream Flask, provider settings, agent trajectory or workspace manager simply to call one handler. Copy reusable implementations with their necessary dependencies, replace those ownership boundaries, and verify each migrated operation against its upstream behavior.
+
+## Native thread operations (revision 2)
+
+The additive `sina_thread_*` tool family covers discovery, bounded public reads, latest-work resolution, focus, exact-anchor branch, reference, independent synthesis, continuation, organization and operation receipts. It is intentionally not marked as upstream parity: DSH is the authority for session history and execution, and the current Agent scope has no qualified authorized thread service. Schemas and fail-closed behavior are verified; each native capability remains gated until the host supplies trusted invocation scope, resource authorization, cancellation, user intent, and any operation-specific receipt/recovery service. The detailed operation matrix is in [TOOL-PORT-STATUS.md](../../packages/sina/TOOL-PORT-STATUS.md).
+
+The Thread Canvas renderer reuses the pinned Data Formulator cards and graph rules. Strict native event anchors, exact branch-source links, bounded partial-history warnings, and an opt-in spatial layout are source-implemented. Legacy projection stays enabled in the shipped client until v2 migration/client qualification passes. This implementation does not add another conversation engine or imply that metadata references become future prompt context.

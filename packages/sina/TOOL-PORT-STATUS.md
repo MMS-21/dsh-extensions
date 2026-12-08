@@ -60,6 +60,20 @@ All file reads are rooted in the active DSH workspace. Dataset storage is worksp
 
 Additional native Sina tools (not upstream names): `sina_import_dataset` imports workspace CSV/TSV/JSON (100,000 rows / 32 MiB); `sina_list_datasets`, `sina_inspect_dataset`, `sina_aggregate_dataset` (sum/mean/count, up to 200 groups), and chart/report list/read tools operate on persisted workspace-scoped artifacts.
 
+## Thread Canvas revision 2 tools and services
+
+The scoped Sina Agent registers ten `sina_thread_*` tools with strict bounded schemas. `native/thread-service.mjs` is the fail-closed adapter boundary: it requires host-resolved workspace/analysis/principal scope, rechecks capability state per call, forwards cancellation, and never receives a raw session controller. The current agent scope has no qualified native adapter or trusted invocation-scope resolver, so the tools return typed `UNAVAILABLE` before reading or mutating a DSH session. The schema/registration tests do not claim live native access.
+
+| Operation | Current verified behavior | Capability needed to enable it |
+| --- | --- | --- |
+| List/read/status/latest | Bounded reducers, response limits and replay-safe source projection are fixture-tested; tool calls stay gated | Invocation-bound membership authorization, public history/status and authoritative cross-session ordering for any global latest claim |
+| Focus/reveal | Pure intent policy and acknowledgement states are fixture-tested; no UI acknowledgement is claimed | Trusted originating-view route and acknowledged, non-executing view intent |
+| Branch/create/continue | Operation journal, authorization policy, and uncertain-outcome recovery are fixture-tested; no native action is dispatched | Host-issued user intent, native membership/policy, idempotency receipts, and unique recovery lookup; prompt also requires captured destination/admission receipt |
+| Reference/synthesis/context | Bounded untrusted-evidence packer and digest validation are fixture-tested; no artifact is read or native context submitted | Authenticated version-addressed artifact access, native context admission and receipt; creation/fork gates for synthesis |
+| Organize/view | Local spatial movement works in memory; store contract has principal-scoped CAS | Trusted user/view principal plus activated canonical compatibility writer; without it, positions remain temporary |
+
+The approved Data Formulator renderer source keeps legacy projection enabled by default. Exact message/artifact anchors and localized history warnings exist in the explicit v2 projection, but the production client does not enable v2 while host capabilities and migration activation remain unqualified. Current test/build and mounted-host limitations are recorded in [THREAD-VALIDATION.md](../../docs/sina-native/THREAD-VALIDATION.md).
+
 ## Verification
 
 - Focused synthetic tests (`node --test tests/native-tools.test.mjs tests/dsh-formulator-projection.test.mjs tests/dsh-thread-projection.test.mjs tests/approved-artifacts.test.mjs`): **25 passed, 0 failed**. The executor response is a fixture; live DSH sandbox execution and a live rendered/reopened DSH session were not invoked. Verified path is the executor contract → immutable derived dataset → catalog chart specification → native session thread projection with table preview, using synthetic fixture output. Additional tests cover exact input version snapshots, error forwarding, active abort forwarding, 500 KB input and 1 MB result limits, and persisted chart reopen.

@@ -12,6 +12,9 @@ Start here:
 - [Proposed adapter contracts](./ADAPTER-CONTRACTS.md): native conversation, graph, dataset, artifact, job and RPC boundaries.
 - [Source inventory](./source-inventory.json): selected modules, imports, coupling and sampled dependency license metadata.
 - [Tool migration and parity](./TOOL-PARITY.md): native analytical tools, source mappings and unimplemented upstream capabilities.
+- [Thread Canvas revision 2 validation](./THREAD-VALIDATION.md): source/build evidence, native capability boundaries, persistence gates and remaining qualification.
+- [Thread Canvas walkthrough](./THREAD-WALKTHROUGH.md): non-executing approved-view checks and exact-boundary cases for a qualified v2 fixture.
+- [Thread implementation checkpoint](./THREAD-IMPLEMENTATION-CHECKPOINT.md) and [capability evidence](./THREAD-CAPABILITIES.md): current work and host-specific evidence.
 
 Native implementation has started: see [Implementation tracker](./IMPLEMENTATION.md). The first source checkpoint contains a native session adapter, host-side operation journal, bounded dataset operations and editable chart contracts. No installed plugin changes have been made. The previous iframe/Flask integration and its validation results are historical; they do not test the architecture proposed here.
 

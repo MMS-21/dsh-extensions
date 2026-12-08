@@ -46,3 +46,9 @@ Before release as a complete analytics experience: implement and test the intend
 6. Create `<test-root>/stop.flag` to request graceful host and Python shutdown. The flag must be removed before the next run.
 
 Evidence artifacts and transient test login URLs remain outside the plugin package under `D:/DSH/sina-evidence`; do not distribute them.
+
+## Thread Canvas revision 2 source/build qualification — 2026-11-30
+
+The current revision 2 evidence is maintained in [THREAD-VALIDATION.md](../../docs/sina-native/THREAD-VALIDATION.md), with a safe non-executing UI check sequence in [THREAD-WALKTHROUGH.md](../../docs/sina-native/THREAD-WALKTHROUGH.md). Latest Sina package suite: 156/156. The focused spatial source suite: 6/6. `npm run build` passed against pinned Data Formulator revision `8fbe65f3e0111d94d70a0955ce0104dd3bef5ed5` in the dedicated scratch checkout. The updated spatial-mode E2E was attempted; the browser could not reach its isolated host endpoint (`ERR_CONNECTION_REFUSED`) before either test navigated.
+
+These results qualify source fixtures and bundle generation only. The isolated host reached ready state, but the separate e2e browser could not reach its loopback endpoint; mounted viewport, focus, and screenshot qualification were not completed. Native Agent thread operations remain unavailable because the installed host does not expose a trusted invocation-bound authorization/policy adapter to the Sina Agent. Migration activation remains disabled. No personal DSH profile or installation was modified.

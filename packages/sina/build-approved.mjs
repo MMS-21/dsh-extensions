@@ -23,6 +23,7 @@ await build({entryPoints:[source+'/src/sina/entry.tsx'],outfile:outdir+'/view.cj
   plugins:[{name:'approved-upstream-runtime',setup(build){
     build.onResolve({filter:/^@sina\/dsh-thread-projection$/},()=>({path:fileURLToPath(new URL('./native/dsh-thread-projection.mjs',import.meta.url))}));
     build.onResolve({filter:/^@sina\/dsh-formulator-projection$/},()=>({path:fileURLToPath(new URL('./native/dsh-formulator-projection.mjs',import.meta.url))}));
+    build.onResolve({filter:/^@sina\/spatial-thread-layout$/},()=>({path:fileURLToPath(new URL('./native/spatial-thread-layout.mjs',import.meta.url))}));
     build.onResolve({filter:/[\\/]approved[\\/]thread-graph\.mjs$/},()=>({path:source+'/src/app/threadGraph.ts'}));
     build.onResolve({filter:/^virtual:df-react-runtime/},args=>({path:args.path,namespace:'sina-upstream-runtime'}));
     build.onLoad({filter:/.*/,namespace:'sina-upstream-runtime'},async args=>({contents:await upstreamRuntime.load.call({addWatchFile(){}},'\0'+args.path),loader:'js'}));

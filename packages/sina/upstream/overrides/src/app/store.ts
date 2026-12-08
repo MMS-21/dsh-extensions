@@ -38,7 +38,13 @@ const persistConfig = {
 }
 
 const nativeMount = (globalThis as any).__SINA_NATIVE_HOST__ === true;
-const persistedReducer = nativeMount ? dataFormulatorReducer : persistReducer(persistConfig, dataFormulatorReducer)
+// Redux Persist adds bookkeeping without changing the application's state contract.
+function createReducer(): typeof dataFormulatorReducer {
+    if (nativeMount) return dataFormulatorReducer;
+    const reducer = persistReducer(persistConfig, dataFormulatorReducer);
+    return (state, action) => reducer(state as Parameters<typeof reducer>[0], action);
+}
+const persistedReducer = createReducer();
 
 // One store across dev hot reloads. An edit that reaches this module (through dfSlice, the locales, ...) re-runs
 // it; a fresh store here would be the one request code reads its X-Workspace-Id from (it imports this module
