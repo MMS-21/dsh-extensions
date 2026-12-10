@@ -1,0 +1,75 @@
+{
+  "base_branch": "main",
+  "max_prs_per_run": 10,
+  "verification_workflow": "pr-maintainer-verify.yml",
+  "required_checks": [
+    "maintainer-verification"
+  ],
+  "merge_method": "squash",
+  "merge_label": "maintainer:merge",
+  "repair_label": "maintainer:repair",
+  "merge_paths": [],
+  "repair_paths": [],
+  "guidance": "Follow README.md and UPDATES.md. Native DSH compatibility, installer behavior, permissions, exact peer pins, Electron runtime, and profile changes require human native verification. Do not weaken tests or deployment safeguards. Initial allowlist is documentation-only; source repair is deliberately disabled until approved.",
+  "features": [
+    {
+      "id": "render-ui",
+      "paths": [
+        "packages/render-ui/*"
+      ],
+      "native_required": true,
+      "verification": [
+        "npm run build",
+        "npm test",
+        "browser fixture",
+        "native DSH smoke"
+      ]
+    },
+    {
+      "id": "whiteboard",
+      "paths": [
+        "packages/whiteboard/*"
+      ],
+      "native_required": true,
+      "verification": [
+        "npm test",
+        "browser fixture",
+        "native DSH smoke"
+      ]
+    },
+    {
+      "id": "dreamer",
+      "paths": [
+        "packages/dreamer/*"
+      ],
+      "native_required": true,
+      "verification": [
+        "npm test",
+        "PARITY.md",
+        "native DSH smoke"
+      ]
+    },
+    {
+      "id": "request-budget",
+      "paths": [
+        "packages/request-budget/*"
+      ],
+      "native_required": true,
+      "verification": [
+        "npm test",
+        "npm run test:dsh"
+      ]
+    },
+    {
+      "id": "other-extensions",
+      "paths": [
+        "packages/*"
+      ],
+      "native_required": true,
+      "verification": [
+        "package-specific verification",
+        "native DSH smoke"
+      ]
+    }
+  ]
+}
