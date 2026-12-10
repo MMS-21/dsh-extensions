@@ -61,9 +61,12 @@ test('unrelated chart output and internal messages do not enter the thread', () 
     { seq: 3, type: 'tool/result', data: { turn: 1, message: { content: [{ type: 'text', text: JSON.stringify({ artifact: { id: 'other', kind: 'line', origin: { sessionId: 'another-session' } } }) }] } } },
   ];
   const result = projectDshThreads(records, { sessionId: 'session-1' });
-  assert.deepEqual(result.turns, []);
+  assert.deepEqual(result.turns.map(({prompt,answer,running})=>({prompt,answer,running})),
+    [{prompt:'',answer:'',running:true}]);
+  const finished=projectDshThreads([...records,{seq:4,type:'turn/end',data:{turn:1}}], {sessionId:'session-1'});
+  assert.deepEqual(finished.turns, []);
   assert.deepEqual(result.charts, []);
-  assert.deepEqual(result.threads, []);
+  assert.deepEqual(finished.threads, []);
 });
 
 test('DSH-injected system reminder is excluded from the visible prompt', () => {
@@ -109,4 +112,90 @@ test('persisted fork boundary joins child turns without repeating inherited DSH 
   assert.equal(result.charts.length, 1);
   assert.equal(result.turns[1].parentNodeId, 'parent:chart:c');
   assert.deepEqual(result.threads[0].nodeIds, ['parent:turn:1', 'parent:chart:c', 'child:turn:2']);
+});
+
+test('replay is deduplicated and conflicting sequence is rejected', () => {
+  const event = { seq: 1, type: 'user/message', data: { role: 'user', content: [{ type: 'text', text: 'Once' }] } };
+  assert.equal(projectDshThreads([event, event], { sessionId: 's', strict: true }).turns[0].prompt, 'Once');
+  assert.throws(() => projectDshThreads([event, { ...event, type: 'assistant/message' }], { sessionId: 's', strict: true }), /Conflicting event/);
+});
+
+test('parents are projected first and unresolved boundaries are not guessed', () => {
+  const parent = [{ seq: 1, type: 'user/message', data: { role: 'user', content: [{ type: 'text', text: 'Root' }] } }, { seq: 2, type: 'turn/end', data: {} }];
+  const child = [...parent, { seq: 3, type: 'user/message', data: { role: 'user', content: [{ type: 'text', text: 'Child' }] } }];
+  const result = projectDshConversationTree([{ sessionId: 'child', parentSessionId: 'parent', atSeq: 2, records: child }, { sessionId: 'parent', records: parent }], { strict: true });
+  assert.equal(result.turns[0].prompt, 'Root');
+  assert.equal(result.turns[1].parentNodeId, undefined);
+  assert.ok(result.warnings.some(w => w.code === 'UNRESOLVED_ANCHOR'));
+  assert.throws(() => projectDshConversationTree([{ sessionId: 'a', parentSessionId: 'b', records: [] }, { sessionId: 'b', parentSessionId: 'a', records: [] }], { strict: true }), /Cycle/);
+});
+
+test('unverified inherited history is not silently discarded', () => {
+  const parent = [{ seq: 1, type: 'user/message', data: { role: 'user', content: [{ type: 'text', text: 'Original' }] } }];
+  const child = [{ seq: 1, type: 'user/message', data: { role: 'user', content: [{ type: 'text', text: 'Different' }] } }];
+  const result = projectDshConversationTree([{ sessionId: 'p', records: parent }, { sessionId: 'c', parentSessionId: 'p', atSeq: 1, records: child }], { strict: true });
+  assert.ok(result.warnings.some(w => w.code === 'INCOMPLETE_PREFIX'));
+  assert.equal(result.turns.find(t => t.id.startsWith('c:')).prompt, 'Different');
+});
+
+test('report result is an exact branch anchor even when sessions arrive out of order', () => {
+  const parent = [
+    { seq: 1, type: 'user/message', data: { role: 'user', content: [{ type: 'text', text: 'Report' }] } },
+    { seq: 2, type: 'tool/result', data: { message: { content: [{ type: 'text', text: JSON.stringify({ report: { id: 'r', origin: { sessionId: 'p' }, content: 'Result' } }) }] } } },
+  ];
+  const child = [...parent, { seq: 3, type: 'user/message', data: { role: 'user', content: [{ type: 'text', text: 'Continue' }] } }];
+  const result = projectDshConversationTree([{ sessionId: 'c', parentSessionId: 'p', atSeq: 2, records: child }, { sessionId: 'p', records: parent }], { strict: true });
+  assert.equal(result.turns.find(t => t.id.startsWith('c:')).parentNodeId, 'p:report:r');
+  assert.deepEqual(result.warnings, []);
+});
+
+test('an early message keeps an exact branch boundary inside its visual turn card', () => {
+  const parent = [{ seq: 1, type: 'turn/start', data: { turn: 1 } }, { seq: 2, type: 'user/message', data: { role: 'user', content: [{ type: 'text', text: 'Question' }] } }, { seq: 3, type: 'assistant/message', data: { turn: 1, message: { content: [{ type: 'text', text: 'Later answer' }] } } }];
+  const child = [...parent.slice(0, 2), { seq: 3, type: 'user/message', data: { role: 'user', content: [{ type: 'text', text: 'Branch' }] } }];
+  const result = projectDshConversationTree([{ sessionId: 'p', records: parent }, { sessionId: 'c', parentSessionId: 'p', atSeq: 2, records: child }], { strict: true });
+  assert.deepEqual(result.warnings, []);
+  assert.equal(result.branchAnchors[0].source.seq, 2);
+  assert.equal(result.branchAnchors[0].source.kind, 'message');
+  assert.equal(result.turns.find(t => t.id.startsWith('c:')).parentNodeId, 'p:turn:1');
+});
+
+test('strict projection stays opt-in for existing approved views', () => {
+  const event = { seq: 1, type: 'user/message', data: { role: 'user', content: [{ type: 'text', text: 'Legacy' }] } };
+  const legacy = projectDshThreads([event, event], { sessionId: 's' });
+  assert.equal(legacy.turns[0].prompt, 'Legacy');
+  assert.equal('anchors' in legacy, false);
+  assert.equal(projectDshThreads([event, event], { sessionId: 's', strict: true }).turns[0].prompt, 'Legacy');
+});
+
+test('distinct native anchors share a visual turn without asserting fork eligibility', () => {
+  const parent = [
+    { seq: 1, type: 'turn/start', data: { turn: 1 } },
+    { seq: 2, type: 'user/message', data: { role: 'user', content: [{ type: 'text', text: 'Question' }] } },
+    { seq: 3, type: 'assistant/message', data: { turn: 1, message: { content: [{ type: 'text', text: 'First' }] } } },
+    { seq: 4, type: 'assistant/message', data: { turn: 1, message: { content: [{ type: 'text', text: 'Second' }] } } },
+  ];
+  const child = [...parent.slice(0, 3), { seq: 4, type: 'user/message', data: { role: 'user', content: [{ type: 'text', text: 'Branch' }] } }];
+  const result = projectDshConversationTree([{ sessionId: 'p', records: parent }, { sessionId: 'c', parentSessionId: 'p', atSeq: 3, records: child }], { strict: true });
+  const messages = result.eventAnchors.filter(a => a.sessionId === 'p');
+  assert.deepEqual(messages.map(a => a.seq), [2, 3, 4]);
+  assert.equal(new Set(messages.map(a => a.nodeId)).size, 1);
+  assert.ok(messages.every(a => a.forkEligibility === 'unverified'));
+  assert.equal(result.branchAnchors[0].source.seq, 3);
+  assert.equal(result.turns.find(t => t.id.startsWith('c:')).parentNodeId, 'p:turn:1');
+});
+
+test('artifact result and later messages keep separate anchors without inherited replay copies', () => {
+  const parent = [
+    { seq: 1, type: 'turn/start', data: { turn: 1 } },
+    { seq: 2, type: 'user/message', data: { role: 'user', content: [{ type: 'text', text: 'Chart' }] } },
+    { seq: 3, type: 'tool/result', data: { turn: 1, message: { content: [{ type: 'text', text: JSON.stringify({ artifact: { id: 'chart', kind: 'line', origin: { sessionId: 'p' } }, preview: { rows: [] } }) }] } } },
+    { seq: 4, type: 'assistant/message', data: { turn: 1, message: { content: [{ type: 'text', text: 'Explanation' }] } } },
+  ];
+  const child = [...parent.slice(0, 3), { seq: 4, type: 'turn/start', data: { turn: 2 } }, { seq: 5, type: 'user/message', data: { role: 'user', content: [{ type: 'text', text: 'Compare' }] } }];
+  const result = projectDshConversationTree([{ sessionId: 'c', parentSessionId: 'p', atSeq: 3, records: child }, { sessionId: 'p', records: [...parent, parent[2]] }], { strict: true });
+  assert.equal(result.charts.length, 1);
+  assert.equal(result.branchAnchors[0].source.seq, 3);
+  assert.equal(result.branchAnchors[0].source.artifactId, 'chart');
+  assert.equal(result.branchAnchors[0].source.forkEligibility, 'unverified');
+  assert.equal(result.eventAnchors.filter(a => a.sessionId === 'c').length, 1);
 });

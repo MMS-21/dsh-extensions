@@ -34,6 +34,7 @@
       "immediately": true,
       "inject": [
         "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-sidebar-right",
         "@deepseek-ai/dsh-client-ui-layout",
         "@deepseek-ai/dsh-api-session-controller",
         "@deepseek-ai/dsh-api-workspace-controller",
@@ -45,6 +46,12 @@
   },
   "devDependencies": {
     "@e2e-dev/web": "0.16.0",
-    "e2e": "0.23.1"
+    "@tailwindcss/cli": "^4.3.5",
+    "e2e": "0.23.1",
+    "esbuild": "^0.28.2"
+  },
+  "dependencies": {
+    "frost-ui": "^0.3.1",
+    "motion": "^14.14.0"
   }
 }

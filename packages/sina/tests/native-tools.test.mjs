@@ -35,11 +35,35 @@ test('native tool chain imports, inspects and aggregates with restart recovery',
   assert.doesNotThrow(() => JSON.parse(JSON.stringify(grouped)));
 });
 
+test('a parent can link a worker chart by ID without changing its origin', async t => {
+  const f = await fixture(t);
+  const input = await f.tools.sina_import_dataset.execute({ sourcePath: 'source.json', name: 'Revenue' }, f.exec);
+  const worker = { agent: { session: { id: 'worker', header: { origin: 'subagent', parentSession: 'session-1' } } } };
+  const { artifact } = await f.tools.sina_visualize.execute({
+    version: input.version, kind: 'bar', x: 'region', y: 'revenue', title: 'Revenue',
+  }, worker);
+  const linked = await f.tools.sina_link_result.execute({ id: artifact.id }, f.exec);
+  assert.equal(linked.artifact.origin.sessionId, 'worker');
+  const records = [
+    { seq: 1, type: 'user/message', data: { role: 'user', content: [{ type: 'text', text: 'Compare revenue' }] } },
+    { seq: 2, type: 'assistant/message', data: { message: { content: [
+      { type: 'tool-call', id: 'link', name: 'sina_link_result', arguments: { id: artifact.id } },
+    ] } } },
+    { seq: 3, type: 'tool/result', data: { message: {
+      toolCallId: 'link', content: [{ type: 'text', text: JSON.stringify(linked) }],
+    } } },
+  ];
+  const view = toFormulatorProjection(projectDshThreads(records, { sessionId: 'session-1' }), 'session-1');
+  assert.equal(view.charts[0].title, 'Revenue');
+  assert.match(view.charts[0].id, /^dsh:session-1:chart:link-/);
+});
+
 test('the DSH agent discovers data imported through Connected data', async t => {
   const f = await fixture(t);
   const connectedData = createDatasetStore({ workspaceId: 'workspace-1', workspacePath: f.workspacePath });
   const imported = await connectedData.importCsv({ name: 'sample.csv', text: 'month,revenue\nJanuary,120\nFebruary,160' });
-  const listed = await f.tools.sina_list_datasets.execute({}, f.exec);
+  const { sourceDatasets: listed, calculatedTables } = await f.tools.sina_list_datasets.execute({}, f.exec);
+  assert.deepEqual(calculatedTables, []);
   assert.deepEqual(listed.map(item => item.version), [imported.version]);
   assert.equal(listed[0].name, 'sample.csv');
   const inspected = await f.tools.sina_inspect_dataset.execute({ version: listed[0].version }, f.exec);
@@ -112,7 +136,7 @@ test('derived table creation records input versions and rejects duplicate names'
   const imported = await f.tools.sina_import_dataset.execute({ sourcePath: 'source.json', name: 'Revenue' }, f.exec);
   const created = await f.tools.sina_create_data.execute({ tableName: 'RegionalTotals', displayName: 'Regional Totals', rows: [{ region: 'North', total: 30 }], inputVersions: [imported.version], fieldMetadata: { total: { semantic_type: 'Amount', unit: 'USD' } }, acquisition: { source: 'synthetic fixture', scope: 'one row' } }, f.exec);
   assert.deepEqual(created.rows, [['North', 30]]);
-  assert.equal(created.tableId, (await f.tools.sina_list_datasets.execute({}, f.exec)).find(item => item.version === created.version).tableId);
+  assert.equal(created.tableId, (await f.tools.sina_list_datasets.execute({}, f.exec)).calculatedTables.find(item => item.version === created.version).tableId);
   assert.equal(created.displayName, 'Regional Totals');
   const stored = JSON.parse(await readFile(join(f.workspacePath, '.sina', 'datasets', `${created.version}.json`), 'utf8'));
   assert.deepEqual(stored.provenance.inputVersions, [imported.version]);
@@ -129,7 +153,7 @@ test('derived table updates create immutable revisions and imported datasets rem
   const revised = await f.tools.sina_update_data.execute({ version: derived.version, rows: [{ region: 'North', total: 35 }, { region: 'South', total: 4 }], inputVersions: [imported.version] }, f.exec);
   assert.notEqual(revised.version, derived.version);
   assert.equal(revised.tableId, derived.tableId);
-  assert.equal((await f.tools.sina_list_datasets.execute({}, f.exec)).find(item => item.version === revised.version).name, 'RegionalTotals');
+  assert.equal((await f.tools.sina_list_datasets.execute({}, f.exec)).calculatedTables.find(item => item.version === revised.version).name, 'RegionalTotals');
   assert.deepEqual((await f.tools.sina_inspect_dataset.execute({ version: revised.version }, f.exec)).rows, [['North', 35], ['South', 4]]);
   const stored = JSON.parse(await readFile(join(f.workspacePath, '.sina', 'datasets', `${revised.version}.json`), 'utf8'));
   assert.equal(stored.provenance.revisionOf, derived.version);
@@ -231,7 +255,7 @@ test('Python file inputs are workspace confined, versioned, and recorded as prov
   }, { ...f.exec, signal: new AbortController().signal });
   assert.equal(result.inputVersions.length, 1);
   const version = result.inputVersions[0];
-  assert.equal((await tools.sina_list_datasets.execute({}, f.exec)).find(item => item.version === version).current, true);
+  assert.equal((await tools.sina_list_datasets.execute({}, f.exec)).sourceDatasets.find(item => item.version === version).current, true);
   const stored = JSON.parse(await readFile(join(f.workspacePath, '.sina', 'datasets', `${result.version}.json`), 'utf8'));
   assert.deepEqual(stored.provenance.inputVersions, [version]);
   await assert.rejects(tools.sina_create_data.execute({ tableName: 'Unsafe', code: "df = None", inputSources: [{ id: '../outside.csv', kind: 'file' }] }, { ...f.exec, signal: new AbortController().signal }), /active workspace/);
@@ -324,4 +348,164 @@ test('corrupt dataset content fails verification instead of being used in analys
   const stored = JSON.parse(await readFile(path, 'utf8')); stored.rows[0][1] = 999;
   await writeFile(path, JSON.stringify(stored));
   await assert.rejects(f.tools.sina_inspect_dataset.execute({ version: imported.version }, f.exec), /hash mismatch/);
+});
+
+test('data-operation review forwards the plan to DSH and requires the explicit approval choice', async t => {
+  const f = await fixture(t);
+  const exec = { ...f.exec, signal: new AbortController().signal };
+  const calls = [];
+  let selected = 'Request changes';
+  const executor = {
+    get: name => name === 'ask_user_question',
+    execute: async request => {
+      calls.push(request);
+      return { results: [{ result: { value: { answers: [{ id: 'sina-operation-plan', selected: [selected] }] } } }] };
+    },
+  };
+  const tool = analyticsTools(f.registry, executor).find(tool => tool.name === 'sina_review_data_plan');
+  const plan = { title: 'Prepare revenue', steps: ['Remove duplicate records', 'Aggregate by region'] };
+  assert.deepEqual(await tool.execute(plan, exec), { plan, approved: false });
+  selected = 'Approve plan';
+  assert.deepEqual(await tool.execute(plan, exec), { plan, approved: true });
+  assert.ok(calls.every(call => call.agent === exec.agent && call.signal === exec.signal && call.calls.length === 1 && call.calls[0].name === 'ask_user_question'));
+  assert.match(JSON.parse(calls[0].calls[0].arguments).questions[0].question, /2\. Aggregate by region/);
+});
+
+test('Sina questions and plans use the native blocking interaction service', async t => {
+  const f = await fixture(t);
+  const exec = { ...f.exec, callId: 'test-call', signal: new AbortController().signal };
+  const seen = [];
+  const native = async request => {
+    seen.push(request);
+    const { id, intent } = request.questions[0];
+    return { answers: [intent ? { id, selected: [intent.approve] } : { id, selected: [], custom: 'Revenue' }] };
+  };
+  const tools = Object.fromEntries(analyticsTools(f.registry, undefined, native).map(tool => [tool.name,tool]));
+  const plan = { title: 'Compare revenue', steps: ['Check units', 'Group by region'] };
+  assert.deepEqual(await tools.sina_review_data_plan.execute(plan,exec),{plan,approved:true});
+  assert.deepEqual(seen[0].questions[0].intent,{kind:'plan-review',approve:'Approve plan'});
+  assert.match(seen[0].questions[0].detail,/2\. Group by region/);
+  assert.equal(seen[0].agent, exec.agent);
+  assert.equal(seen[0].signal, exec.signal);
+  const answer = await tools.sina_ask_user.execute({question:'Which metric?'},exec);
+  assert.equal(answer.answers[0].custom,'Revenue');
+  assert.equal(seen[1].questions[0].options,undefined);
+});
+
+test('refresh reimports the recorded workspace file and preserves the pinned version', async t => {
+  const f = await fixture(t);
+  const initial = await f.tools.sina_import_dataset.execute({sourcePath:'source.json',name:'Refresh fixture'}, f.exec);
+  await writeFile(join(f.workspacePath,'source.json'), JSON.stringify([{region:'West',revenue:99}]));
+  const updated = await f.tools.sina_refresh_dataset.execute({version:initial.version}, f.exec);
+  assert.notEqual(updated.version, initial.version);
+  assert.equal(updated.previousVersion, initial.version);
+  assert.equal(updated.rowCount, 1);
+  assert.equal((await f.tools.sina_inspect_dataset.execute({version:initial.version}, f.exec)).rowCount, initial.rowCount);
+});
+
+test('a native subagent can inspect an exact version through the trusted parent workspace', async t => {
+  const f = await fixture(t);
+  const initial = await f.tools.sina_import_dataset.execute({sourcePath:'source.json',name:'Delegation fixture'}, f.exec);
+  const child = {agent:{session:{id:'child',header:{origin:'subagent',parentSession:f.exec.agent.session.id}}}};
+  const result = await f.tools.sina_inspect_dataset.execute({version:initial.version}, child);
+  assert.equal(result.version, initial.version);
+  child.agent.session.header.origin = 'ordinary';
+  await assert.rejects(async () => f.tools.sina_inspect_dataset.execute({version:initial.version}, child), /exactly one native workspace/);
+});
+
+test('dataset apps reopen from the journal and stay pinned to their saved version', async t => {
+  const f = await fixture(t);
+  const source = await f.tools.sina_import_dataset.execute({ sourcePath: 'source.json', name: 'Revenue' }, f.exec);
+  const result = await f.tools.sina_write_app.execute({
+    title: 'Revenue explorer', datasetVersion: source.version, columns: ['revenue', 'region'],
+  }, f.exec);
+  const reopened = createDatasetStore({ workspaceId: 'workspace-1', workspacePath: f.workspacePath });
+  const preview = await reopened.readApp(result.app.id);
+  assert.equal(preview.app.datasetVersion, source.version);
+  assert.deepEqual(preview.rows, [[10, 'North'], [4, 'South'], [20, 'North']]);
+  const outside = createDatasetStore({ workspaceId: 'workspace-2', workspacePath: f.workspacePath });
+  await assert.rejects(outside.readApp(result.app.id), /not found/);
+  await assert.rejects(reopened.writeApp({
+    sessionId: 'session-1', title: 'Invalid', datasetVersion: source.version, columns: ['missing'],
+  }), /not in the dataset/);
+  const projected = projectDshThreads([
+    { seq: 1, type: 'turn/start', data: { turn: 1 } },
+    { seq: 2, type: 'assistant/message', data: { turn: 1, message: { content: [{ type: 'tool-call', id: 'app-call', name: 'sina_write_app' }] } } },
+    { seq: 3, type: 'tool/result', data: { turn: 1, message: { toolCallId: 'app-call', content: [{ type: 'text', text: JSON.stringify(result) }] } } },
+  ], { sessionId: 'session-1' });
+  const view = toFormulatorProjection(projected, 'session-1');
+  assert.equal(view.apps[0].path, 'sina-app/' + result.app.id);
+  assert.equal(view.apps[0].parentNodeId, view.textTurns[0].id);
+  assert.equal(view.apps[0].displayName, 'Revenue explorer');
+});
+
+test('workflow replay requires approval and preserves pinned inputs and the outcome', async t => {
+  const f = await fixture(t);
+  let selected = 'Request changes', detail;
+  const tools = Object.fromEntries(analyticsTools(f.registry, undefined, async ({ questions }) => {
+    detail = questions[0].detail;
+    return { answers: [{ id: questions[0].id, selected: [selected] }] };
+  }).map(tool => [tool.name, tool]));
+  const exec = { ...f.exec, signal: new AbortController().signal };
+  const workflow = await tools.sina_save_workflow.execute({ title: 'Revenue', steps: ['Summarize revenue'] }, exec);
+  const input = await tools.sina_import_dataset.execute({ sourcePath: 'source.json', name: 'Revenue source' }, exec);
+  const runArgs = { id: workflow.id, inputVersions: [input.version] };
+  assert.equal((await tools.sina_start_workflow_run.execute(runArgs, exec)).approved, false);
+  assert.deepEqual(await tools.sina_list_workflow_runs.execute({ id: workflow.id }, exec), []);
+  selected = 'Approve plan';
+  const { run } = await tools.sina_start_workflow_run.execute(runArgs, exec);
+  assert.ok(detail.includes(input.version));
+  assert.deepEqual(run.inputs, [{ version: input.version, name: 'Revenue source' }]);
+  const done = { id: run.id, status: 'completed', summary: 'Revenue summarized.' };
+  assert.equal((await tools.sina_finish_workflow_run.execute(done, exec)).status, 'completed');
+  assert.equal((await tools.sina_finish_workflow_run.execute(done, exec)).summary, done.summary);
+  const [saved] = await tools.sina_list_workflow_runs.execute({ id: workflow.id }, exec);
+  assert.equal(saved.status, 'completed');
+  assert.deepEqual(await tools.sina_list_workflows.execute({}, exec), [{ id: workflow.id, title: 'Revenue' }]);
+});
+
+test('reusable workflows persist across sessions and stay workspace scoped', async t => {
+  const f = await fixture(t);
+  const plan = { title: 'Monthly revenue', steps: ['Load the latest sales table', 'Aggregate revenue by month'] };
+  const saved = await f.tools.sina_save_workflow.execute(plan, f.exec);
+  assert.equal((await f.tools.sina_save_workflow.execute(plan, f.exec)).id, saved.id);
+  assert.deepEqual(await f.tools.sina_list_workflows.execute({}, f.exec), [{ id: saved.id, title: plan.title }]);
+  const reopened = createDatasetStore({ workspaceId: 'workspace-1', workspacePath: f.workspacePath });
+  assert.deepEqual((await reopened.readWorkflow(saved.id)).steps, plan.steps);
+  const outside = createDatasetStore({ workspaceId: 'workspace-2', workspacePath: f.workspacePath });
+  assert.deepEqual(await outside.listWorkflows(), []);
+  await assert.rejects(outside.readWorkflow(saved.id), /not found/);
+});
+
+test('report revision creates a separate artifact with a link to the original', async t => {
+  const f = await fixture(t);
+  const original = await f.tools.sina_write_report.execute({ title: 'Quarterly revenue', content: 'First draft.' }, f.exec);
+  const revision = await f.tools.sina_revise_report.execute({ id: original.report.id, content: 'Revised draft.' }, f.exec);
+  assert.notEqual(revision.report.id, original.report.id);
+  assert.equal(revision.report.revises, original.report.id);
+  assert.equal(revision.report.title, original.report.title);
+  assert.equal((await f.tools.sina_read_report.execute({ id: original.report.id }, f.exec)).content, 'First draft.');
+  assert.equal((await f.tools.sina_read_report.execute({ id: revision.report.id }, f.exec)).content, 'Revised draft.');
+});
+
+test('repair can read a saved React app with its exact dataset binding', async t => {
+  const f = await fixture(t);
+  const data = await f.tools.sina_import_dataset.execute({ sourcePath: 'source.json', name: 'Revenue' }, f.exec);
+  const source = 'export default function App() { return null; }';
+  const { app } = await f.tools.sina_build_app.execute({ title: 'Overview', datasetVersion: data.version, table: 'revenue', source }, f.exec);
+  const reopened = await f.tools.sina_read_app.execute({ id: app.id }, f.exec);
+  assert.equal(reopened.app.datasetVersion, data.version);
+  assert.equal(reopened.app.table, 'revenue');
+  assert.ok(reopened.source.endsWith(source));
+});
+
+test('numeric summaries use all saved rows and report pairwise correlation', async t => {
+  const f = await fixture(t);
+  const store = createDatasetStore({ workspaceId: 'workspace-1', workspacePath: f.workspacePath });
+  const data = await store.importCsv({ name: 'values.csv', text: 'x,y\n1,2\n2,4\n3,6\n,8' });
+  const result = await f.tools.sina_describe_numeric.execute({ version: data.version, columns: ['x','y'], target: 'y' }, f.exec);
+  assert.equal(result.rowCount, 4);
+  assert.ok(Math.abs(result.stats[0].correlation.pearson - 1) < 1e-12);
+  assert.deepEqual({ ...result.stats[0], correlation: { ...result.stats[0].correlation, pearson: 1 } }, { column: 'x', count: 3, missing: 1, mean: 2, median: 2, min: 1, max: 3,
+    correlation: { target: 'y', count: 3, pearson: 1 } });
 });

@@ -111,7 +111,7 @@ import { ArtifactDraftCanvas } from './ArtifactDraft';
 import { ExternalTableReferenceCanvas } from './ExternalTableReferenceCanvas';
 import { ExplanationCanvas } from './ExplanationCanvas';
 
-export interface VisPanelProps { }
+export interface VisPanelProps { hideInlineChartData?: boolean; fillTablePreview?: boolean }
 
 export interface VisPanelState {
     focusedIndex: number;
@@ -837,7 +837,7 @@ const VegaChartRenderer: FC<{
 });
 
 
-export const ChartEditorFC: FC<{}> = function ChartEditorFC({}) {
+export const ChartEditorFC: FC<VisPanelProps> = function ChartEditorFC({hideInlineChartData = false}) {
 
     const { t } = useTranslation();
     const config = useSelector((state: DataFormulatorState) => state.config);
@@ -1328,7 +1328,7 @@ export const ChartEditorFC: FC<{}> = function ChartEditorFC({}) {
                 {focusedElement}
             </Box>
         </Box>,
-        <React.Fragment key="bottom-panels">
+        !hideInlineChartData && <React.Fragment key="bottom-panels">
             {(() => {
                 return <Box sx={{ px: 2 }}>
                     {(() => {
@@ -1719,10 +1719,11 @@ const TableActionDock: FC<{
     virtual: boolean;
     // Compact variant (smaller paddings) used below the chart-mode data table.
     compact?: boolean;
+    transparent?: boolean;
     gridReport?: { loadedCount: number; rowCount: number; virtual: boolean; canRandomize: boolean; isRandom: boolean } | null;
     onRandomize?: () => void;
     onResetOrder?: () => void;
-}> = ({ search, tableId, tableName, rows, virtual, compact, gridReport, onRandomize, onResetOrder }) => {
+}> = ({ search, tableId, tableName, rows, virtual, compact, transparent, gridReport, onRandomize, onResetOrder }) => {
     const { t } = useTranslation();
     const [isDownloading, setIsDownloading] = useState(false);
     const [loadQueryOpen, setLoadQueryOpen] = useState(false);
@@ -1778,16 +1779,16 @@ const TableActionDock: FC<{
 
     return (
         <Box sx={{
-            position: 'static',
+            position: 'static', flexShrink: 0,
             display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 0.75,
-            px: 2, pt: compact ? 1.5 : 1.5, pb: compact ? 1 : 2,
-            backgroundColor: 'background.paper',
+            px: 2, pt: transparent ? 0.5 : 1.5, pb: transparent || compact ? 1 : 2,
+            backgroundColor: transparent ? 'transparent' : 'background.paper',
         }}>
             <Box sx={{
                 display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexWrap: 'wrap', gap: 0.5,
                 px: 1, py: compact ? 0.25 : 0.5, borderRadius: cardRadius('8px'),
-                backgroundColor: 'background.paper',
-                border: '1px solid', borderColor: 'divider',
+                backgroundColor: transparent ? 'transparent' : 'background.paper',
+                border: transparent ? 0 : '1px solid', borderColor: 'divider',
             }}>
                 {search && <>
                     <TableSearchField query={search.query} onSearch={search.onSearch} width={180} bare />
@@ -1890,7 +1891,7 @@ const TableCanvasActions: FC<{ table: DictTable; chartSelectionBox: React.ReactN
     </>;
 };
 
-export const VisualizationViewFC: FC<VisPanelProps> = function VisualizationView({ }) {
+export const VisualizationViewFC: FC<VisPanelProps> = function VisualizationView({ hideInlineChartData, fillTablePreview = false }) {
 
     const { t } = useTranslation();
     let allCharts = useSelector(dfSelectors.getAllCharts);
@@ -2016,14 +2017,15 @@ export const VisualizationViewFC: FC<VisPanelProps> = function VisualizationView
             }
         </Box>
         const isTableFocus = focusedId?.type === 'table' && !!focusedTableId;
+        const fillTable = fillTablePreview && isTableFocus;
         return (
-            <Box id="vis-view-canvas" sx={{ width: "100%", overflow: "hidden", display: "flex", flexDirection: "row", position: 'relative' }}>
+            <Box id="vis-view-canvas" sx={{ width: "100%", height: fillTable ? '100%' : undefined, minHeight: 0, overflow: "hidden", display: "flex", flexDirection: "row", position: 'relative' }}>
                 {isTableFocus && focusedTableId && (() => {
                     const ft = tables.find(t => t.id === focusedTableId);
                     return ft ? <TableCanvasActions key={focusedTableId} table={ft} chartSelectionBox={chartSelectionBox} /> : null;
                 })()}
-                <Box sx={{ overflow: "hidden", display: 'flex', flex: 1 }}>
-                    <Box className="vis-scroll" sx={{ display: 'flex', overflowY: 'auto', overflowX: 'hidden', flexDirection: 'column', flex: 1 }}>
+                <Box sx={{ overflow: "hidden", display: 'flex', flex: 1, minWidth: 0 }}>
+                    <Box className="vis-scroll" sx={{ display: 'flex', overflowY: fillTable ? 'hidden' : 'auto', overflowX: 'hidden', flexDirection: 'column', flex: 1, minHeight: 0 }}>
                         {!isTableFocus && (
                         <Box sx={{ minHeight: 'min(75vh, 600px)', width: '100%', display: 'flex', flexDirection: 'column', flex: 1, justifyContent: 'center', alignItems: 'center' }}>
                             <Box sx={{ margin: 'auto', width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
@@ -2095,10 +2097,14 @@ export const VisualizationViewFC: FC<VisPanelProps> = function VisualizationView
                                 <Box sx={{
                                     flex: 1, minHeight: 0, width: '100%',
                                     display: 'flex', flexDirection: 'column',
-                                    justifyContent: 'center', alignItems: 'center',
-                                    px: 3, pt: 2, pb: 2, boxSizing: 'border-box',
+                                    justifyContent: fillTable ? 'flex-start' : 'center', alignItems: 'center',
+                                    px: fillTable ? 1 : 3, pt: fillTable ? 1 : 2, pb: fillTable ? 0 : 2, boxSizing: 'border-box',
                                 }}>
-                                    <Box sx={{ width: '100%', minWidth: '80%', maxWidth: adaptiveWidth, flex: '1 1 auto', minHeight: MIN_TABLE_HEIGHT, maxHeight: maxCardHeight }}>
+                                    <Box sx={fillTable ? {
+                                        width: '100%', minWidth: 0, minHeight: 0, flex: '1 1 0', overflow: 'hidden',
+                                        '& .table-container table': { minWidth: 56 + focusedTable.names.length * 108 },
+                                        '& .table-container [data-virtuoso-scroller]': { overflowX: 'auto', paddingBottom: '0 !important' },
+                                    } : { width: '100%', minWidth: '80%', maxWidth: adaptiveWidth, flex: '1 1 auto', minHeight: MIN_TABLE_HEIGHT, maxHeight: maxCardHeight }}>
                                         <FreeDataViewFC tableId={focusedTableId} maximizable showHeaderBar hideFooter randomizeToken={tableRandomizeToken} resetOrderToken={tableResetOrderToken} onStateReport={setTableGridReport}
                                             searchQuery={tableSearchQuery} onSearchChange={searchTable} />
                                     </Box>
@@ -2110,6 +2116,7 @@ export const VisualizationViewFC: FC<VisPanelProps> = function VisualizationView
                             return (
                                 <TableActionDock
                                     key={focusedTableId}
+                                    transparent={fillTable}
                                     search={{ query: tableSearchQuery, onSearch: searchTable }}
                                     tableId={focusedTableId}
                                     tableName={ft?.displayId || ft?.id || 'table'}
@@ -2127,9 +2134,9 @@ export const VisualizationViewFC: FC<VisPanelProps> = function VisualizationView
         )
     }
 
-    let visPanel = <Box sx={{ width: "100%", overflow: "hidden", display: "flex", flexDirection: "row" }}>
+    let visPanel = <Box sx={{ width: "100%", height: fillTablePreview && focusedId?.type === 'table' ? '100%' : undefined, minHeight: 0, overflow: "hidden", display: "flex", flexDirection: "row" }}>
         <Box className="visualization-carousel" sx={{display: "contents"}} >
-            <ChartEditorFC />
+            <ChartEditorFC hideInlineChartData={hideInlineChartData} />
         </Box>
     </Box>
 

@@ -1,6 +1,6 @@
 // Adapted from Microsoft Data Formulator's SessionFiles tool semantics.
 // Copyright (c) Microsoft Corporation. Licensed under the MIT License.
-import { readdir, readFile, realpath, stat } from 'node:fs/promises';
+import { mkdir, readdir, readFile, realpath, stat } from 'node:fs/promises';
 import { resolve, relative, isAbsolute, basename } from 'node:path';
 
 const TEXT_EXTENSIONS = /\.(?:csv|tsv|json|jsonl|md|markdown|txt|yaml|yml|toml|sql|py|r|js|ts|html|css|log)$/i;
@@ -38,10 +38,21 @@ export async function listWorkspaceFiles(workspacePath, path = '.') {
     const child = resolve(item.path, entry.name);
     try {
       const verified = await resolveWorkspaceItem(workspacePath, relative(item.root, child));
-      items.push({ path: verified.relativePath, kind: verified.info.isDirectory() ? 'directory' : 'file', size: verified.info.isFile() ? verified.info.size : undefined });
+      items.push({ path: verified.relativePath, kind: verified.info.isDirectory() ? 'directory' : 'file', ...(verified.info.isFile() ? { size: verified.info.size } : {}) });
     } catch { /* Do not expose inaccessible or escaping links. */ }
   }
   return { path: item.relativePath, items, truncated: entries.length > MAX_LISTED };
+}
+
+export async function createWorkspaceFolder(workspacePath, parent, name) {
+  if (typeof name !== 'string' || name !== name.trim() || !/^[A-Za-z0-9][A-Za-z0-9 _-]{0,79}$/.test(name) ||
+      /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/i.test(name))
+    throw new Error('Use a folder name with letters, numbers, spaces, dashes, or underscores.');
+  const directory = await resolveWorkspaceItem(workspacePath, parent);
+  if (!directory.info.isDirectory()) throw new Error('Expected a workspace directory.');
+  const path = resolve(directory.path, name);
+  await mkdir(path);
+  return { path: relative(directory.root, path) };
 }
 
 export async function readWorkspaceFile(workspacePath, path, { offset = 0, limit = MAX_READ_LINES } = {}) {

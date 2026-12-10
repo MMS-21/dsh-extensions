@@ -2,11 +2,15 @@
 
 These are design boundaries, not methods that already exist in DSH. The native APIs established by source are listed separately in [HOST-CAPABILITIES.md](./HOST-CAPABILITIES.md).
 
+Revision 2 adds `packages/sina/native/thread-service.mjs` as an internal fail-closed facade matching these boundaries. It is not a host service and it does not wrap raw `sessionController` methods. In the current verified Agent scope, the host provides no trusted invocation resolver or authorized thread adapter, so each dependent operation remains unavailable. The exact host extension and source evidence are in [THREAD-CAPABILITIES.md](./THREAD-CAPABILITIES.md).
+
 ## 1. Conversation adapter
 
 The browser presentation needs capabilities to list/create/resume a Sina analysis, submit native content, subscribe to a Session's public state/events, fork at a known event boundary, select a model, and cancel/steer/queue.
 
 Implement these by consuming existing `session/*`, native workspace and Agent-preset services. Do not introduce another `sina/chat` endpoint that runs its own LLM loop. The composer can be visually adapted from Data Formulator while remaining a client of ordinary DSH Sessions.
+
+Every Agent-facing read must receive immutable host-resolved workspace, analysis, session membership, authenticated principal and cancellation scope. Recheck per-session/artifact authorization inside the host adapter on every request. Visibility of an injected controller method does not confer its Typert authorization; Sina must not call raw controller methods directly. Mutations additionally require host-issued user intent and durable native receipts/recovery lookup. Until that host contract exists, the strict tool schemas are unavailable stubs, not a simulated thread API.
 
 | Data Formulator concept | Native replacement |
 | --- | --- |

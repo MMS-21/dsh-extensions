@@ -1,6 +1,11 @@
+import { createPortal } from 'react-dom';
+import { SinaThreadIcon } from '../sina/SinaThreadIcon';
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
+import { SinaConnectorCard } from '../sina/SinaConnectorCard';
+import { SinaRatePlanCard } from '../sina/SinaRatePlanCard';
+import { SinaLoadPlanCard } from '../sina/SinaLoadPlanCard';
 import React, { FC, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import {
@@ -18,6 +23,7 @@ import {
     CircularProgress,
     Badge,
     Collapse,
+    TextField,
     Card,
 } from '@mui/material';
 
@@ -38,6 +44,7 @@ import { hiddenScrollbarSx, OverlayScrollbar, ScrollFadeEdge, useScrollFade } fr
 import { CHAT_RUN_MIN_ENTRIES, THREAD_SEGMENT_BUDGET, leadPartBudget, weighThreadBlocks, wrapThreadBlocks } from './threadLayout';
 import { loadTable } from '../app/tableThunks';
 import { AppDispatch } from '../app/store';
+import { SpatialThreadCanvas, type SpatialThreadItem } from './SpatialThreadCanvas';
 import { WorkflowProgress } from './WorkflowPanel';
 import { formArtifactStatus } from '../app/setupForms';
 import { requestToolsDialog } from '../app/toolsSettings';
@@ -78,6 +85,7 @@ import UnfoldMoreIcon from '@mui/icons-material/UnfoldMore';
 import UnfoldLessIcon from '@mui/icons-material/UnfoldLess';
 import CheckIcon from '@mui/icons-material/Check';
 import KeyboardDoubleArrowUpIcon from '@mui/icons-material/KeyboardDoubleArrowUp';
+import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 import CodeIcon from '@mui/icons-material/Code';
@@ -110,6 +118,7 @@ import { transition, radius, borderColor, cardRadius, conversationWidth, iconTon
 import { focusColor, quietOffChainSteps } from '../app/look';
 import { StepMarker } from '../components/look/StepMarker';
 import { fileGlyphKind, type GlyphKind } from '../components/look/SharpGlyphs';
+import { nativeEventAnchorId, resolveNativeAnchorFocus } from '@sina/dsh-formulator-projection';
 
 import { SimpleChartRecBox } from './SimpleChartRecBox';
 import { InteractionEntryCard, getEntryGutterIcon, getDefaultGutterIcon, PlanStepsView, RunPlanChecklist } from './InteractionEntryCard';
@@ -160,8 +169,26 @@ const ToolActivitySelectionContext = React.createContext<{ nodeId: string; execu
 type OpenedChat = [Set<string>, React.Dispatch<React.SetStateAction<Set<string>>>];
 const OpenedChatContext = React.createContext<OpenedChat | null>(null);
 export const NativeChatContext = React.createContext(false);
+export type NativeThreadControls = {
+    activeSessionId: string;
+    resolve: (nodeIds: string[]) => string | undefined;
+    title: (sessionId: string) => string;
+    focus: (sessionId: string) => void;
+    rename: (sessionId: string, title: string) => Promise<string>;
+    remove?: (sessionId: string) => void;
+    repairApp?: (id: string, errors: string[]) => Promise<void>;
+};
+export const NativeThreadControlsContext = React.createContext<NativeThreadControls | undefined>(undefined);
+const selectedNativeThreadKeys = new Map<string, string>();
 export const NativeOpenChatContext = React.createContext<((nodeIds: string[]) => void) | null>(null);
 export const NativeOpenAnswerContext = React.createContext<((content: string) => void) | null>(null);
+export type NativeThreadNodeMetadata={
+    eventAnchors?:{sessionId:string;seq:number;kind:string;role?:string;start?:number;end?:number;artifactId?:string;referenceEligibility?:string;forkEligibility?:string}[];
+    branchTargets?:{sessionId:string;sourceSessionId?:string;seq:number;kind:string;artifactId?:string;referenceEligibility?:string;forkEligibility?:string}[];
+    loadOlder?:()=>Promise<void>;
+};
+export const NativeEventForkContext=React.createContext<((source: {sessionId:string;atSeq:number})=>Promise<void>) | undefined>(undefined);
+export const NativeThreadMetadataContext=React.createContext<ReadonlyMap<string,NativeThreadNodeMetadata>>(new Map());
 
 type ToolCall = NonNullable<TextTurn['executions']>[number] | CodeExecution;
 /** The tool calls of one agent step. */
@@ -238,6 +265,88 @@ const ToolActivityRow: React.FC<{ steps: ToolStep[]; label: string; active?: boo
     </Box>;
 };
 
+
+/** Native tool progress uses the same compact disclosure as a tool activity row. */
+const NativeToolActivity: FC<{ steps: ProgressStep[]; running: boolean; durationMs?: number }> = ({ steps, running, durationMs }) => {
+    const { t } = useTranslation();
+    const [expanded, setExpanded] = useState(false);
+    const detailsId = React.useId();
+    const label = t(steps.length === 1 ? 'dataThread.nativeActivityOne' : 'dataThread.nativeActivityMany',
+        { count: steps.length, defaultValue: steps.length === 1 ? '1 step' : '{{count}} steps' });
+    return <Box data-native-tool-activity sx={{ mb: 0.5, minWidth: 0, borderRadius: '8px', bgcolor: 'rgba(255,255,255,.045)' }} onClick={event => event.stopPropagation()}>
+        <ButtonBase aria-expanded={expanded} aria-controls={detailsId}
+            aria-label={`${t('dataThread.toolActivity', { defaultValue: 'Tool activity' })}, ${label}`}
+            onClick={() => setExpanded(current => !current)} sx={{
+                py: '2px', px: 0.5, minHeight: 24, gap: 0.5, borderRadius: radius.sm,
+                color: 'text.secondary', textAlign: 'left',
+                '&:hover': { bgcolor: 'action.hover' },
+                '&.Mui-focusVisible': { outline: '2px solid', outlineColor: 'primary.main' },
+            }}>
+            <ChevronRightIcon sx={{ width: 10, height: 10, flexShrink: 0, transform: expanded ? 'rotate(90deg)' : undefined }} />
+            {running && <CircularProgress size={8} color="inherit" aria-label="Running" />}
+            <Typography component="span" sx={{ fontSize: textVar.xxs, ...quietText }}>{running ? 'Working' : 'Agent activity'} · {label}{durationMs !== undefined && ' · ' + (durationMs / 1000).toFixed(1) + ' s'}</Typography>
+        </ButtonBase>
+        <Collapse id={detailsId} in={expanded} timeout={150}>
+            <Box sx={{ pl: 2, py: 0.25, minWidth: 0 }}>
+                <PlanStepsView steps={steps} activeLastStep={running} />
+            </Box>
+        </Collapse>
+    </Box>;
+};
+
+type NativeInteraction = {
+    id: string; kind: 'clarification' | 'plan' | 'delegation' | 'explanation' | 'join';
+    status: string; title?: string; lines?: string[]; answers?: string[]; inputs?: string[];
+};
+
+const nativeCardTone = {
+    clarification: 'rgba(180,128,55,.105)', plan: 'rgba(255,255,255,.055)',
+    delegation: 'rgba(112,91,159,.12)', explanation: 'rgba(69,135,180,.10)',
+    join: 'rgba(60,153,123,.09)',
+};
+
+function NativeInteractionCard({ interaction }: { interaction: NativeInteraction }) {
+    const { kind, status, title, lines = [], answers, inputs = [] } = interaction;
+    const answered = answers?.filter(Boolean).length ?? 0;
+    const label = {
+        clarification: answered ? 'Resolved clarification' : 'Sina clarification',
+        plan: 'Analysis plan', delegation: 'Sina delegation', explanation: 'Explanation', join: 'Join lineage',
+    }[kind];
+    const detail = kind === 'clarification' && answered ? answered + (answered === 1 ? ' exchange' : ' exchanges')
+        : kind === 'plan' || kind === 'delegation' ? status : undefined;
+    if (kind === 'explanation') return <Box data-sina-interaction={kind} sx={{
+        my: 0.5, p: 1.25, bgcolor: nativeCardTone[kind], borderRadius: '10px', fontSize: textVar.xs,
+    }}>
+        <Typography component="div" sx={{ fontSize: textVar.xxs, color: 'text.secondary' }}>{title || label}</Typography>
+        {lines.map((line, i) => <Box key={i} sx={{ whiteSpace: 'pre-wrap', mt: 0.5 }}>{line}</Box>)}
+    </Box>;
+    return <Box component="details" data-sina-interaction={kind} sx={{
+        my: 0.5, borderRadius: '10px', bgcolor: nativeCardTone[kind], fontSize: textVar.xs,
+        '& summary': {
+            display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1,
+            cursor: 'pointer', color: 'text.primary', p: 1, fontWeight: 600, listStyle: 'none',
+            '&::-webkit-details-marker': { display: 'none' },
+            '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: -2, borderRadius: '8px' },
+        },
+        '&[open] .sina-disclosure-icon': { transform: 'rotate(180deg)' },
+    }}>
+        <summary>
+            <Box component="span">{label}{detail && <Box component="span" sx={{ ml: 0.75, fontWeight: 400, color: 'text.secondary' }}>{detail}</Box>}</Box>
+            <KeyboardArrowDownIcon className="sina-disclosure-icon" aria-hidden="true"
+                sx={{ fontSize: 13, color: 'text.secondary', flexShrink: 0,
+                    '@media (prefers-reduced-motion: no-preference)': { transition: 'transform 150ms ease' } }} />
+        </summary>
+        <Box sx={{ px: 1.25, pb: 1, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+            {title && <Box sx={{ fontWeight: 600, mb: 0.5 }}>{title}</Box>}
+            {kind === 'plan' ? <Box component="ol" sx={{ pl: 2.5, my: 0 }}>
+                {lines.map((line, index) => <li key={index}>{line}</li>)}
+            </Box> : lines.map((line, index) => <Box key={index} sx={{ mb: 0.5 }}>
+                {line}{answers?.[index] && <Box sx={{ mt: 0.5, p: 0.75, borderRadius: '6px', bgcolor: 'action.hover' }}>{answers[index]}</Box>}
+            </Box>)}
+            {!!inputs.length && <Box sx={{ mt: 0.5, color: 'text.secondary' }}>Inputs · {inputs.join(' · ')}</Box>}
+        </Box>
+    </Box>;
+}
 
 /** The active step of a run's progress; shimmers while the run works on it. */
 export const ThinkingStepsBanner = (steps: (ProgressStep | string)[], sx?: SxProps, active: boolean = true) => {
@@ -699,6 +808,8 @@ const SourcesLine: FC<{ label: string; names: string[]; sources: React.ReactNode
 let SingleThreadGroupView: FC<{
     // The thread to render: its nodes in order (design-docs/58).
     thread: ThreadSpec,
+    nativeDestinationSelected?: boolean,
+    onSelectNativeDestination?: (sessionId: string) => void,
     threadLabel?: string, // Header label; absent on continuation segments
     threadName?: string, // The whole thread's label ("thread - 1"), for its conversation
     threadSummary?: string,
@@ -726,6 +837,8 @@ let SingleThreadGroupView: FC<{
     sx?: SxProps
 }> = function ({
     thread,
+    nativeDestinationSelected = false,
+    onSelectNativeDestination,
     threadLabel,
     threadName,
     threadSummary,
@@ -749,8 +862,38 @@ let SingleThreadGroupView: FC<{
     const { t } = useTranslation();
     const toolSelection = React.useContext(ToolActivitySelectionContext);
     const nativeChat = React.useContext(NativeChatContext);
-    const nativeOpenChat = React.useContext(NativeOpenChatContext);
+    const nativeControls = React.useContext(NativeThreadControlsContext);
+    const nativeSessionId = nativeControls?.resolve(thread.nodeIds);
+    const messageTime = (turn: TextTurn) => {
+        const time = (turn as TextTurn & { nativeMessageTime?: number | string }).nativeMessageTime;
+        if (!nativeChat || (typeof time !== 'number' && typeof time !== 'string')) return null;
+        const date = new Date(time);
+        return Number.isFinite(date.getTime()) ? <Typography component="time" dateTime={date.toISOString()}
+            sx={{ display: 'block', color: 'text.secondary', fontSize: textVar.xxs, px: 0.5 }}>
+            {new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'medium' }).format(date)}
+        </Typography> : null;
+    };
+    const [renameDraft, setRenameDraft] = React.useState<string>();
+    const [sessionName, setSessionName] = React.useState<{ id: string; name: string }>();
+    const [renaming, setRenaming] = React.useState(false);
+    const [renameError, setRenameError] = React.useState('');
+    const nativeTitle = sessionName?.id === nativeSessionId ? sessionName?.name :
+        nativeSessionId ? nativeControls?.title(nativeSessionId) : undefined;
+    const saveThreadName = async () => {
+        if (!nativeControls || !nativeSessionId || !renameDraft?.trim() || renaming) return;
+        setRenaming(true); setRenameError('');
+        try {
+            const name = await nativeControls.rename(nativeSessionId, renameDraft.trim());
+            setSessionName({ id: nativeSessionId, name });
+            setRenameDraft(undefined);
+        } catch (error) { setRenameError(String((error as Error)?.message || error)); }
+        finally { setRenaming(false); }
+    };
     const nativeOpenAnswer = React.useContext(NativeOpenAnswerContext);
+    const nativeThreadMetadata=React.useContext(NativeThreadMetadataContext);
+    const forkNativeEvent=React.useContext(NativeEventForkContext);
+    const forkPending=useRef(false);
+    const [forking, setForking]=useState(false);
     const tableById = useMemo(() => new Map(tables.map(t => [t.id, t])), [tables]);
     let textTurns = useSelector((state: DataFormulatorState) => state.textTurns);
     const turnById = useMemo(() => new Map(textTurns.map(tt => [tt.id, tt])), [textTurns]);
@@ -777,6 +920,44 @@ let SingleThreadGroupView: FC<{
     const [stackMotion, setStackMotion] = useState<{ keys: Set<string>; opening: boolean }>();
     // The opened stack whose fold link is hovered: its entries tint to show what folding hides.
     const [foldPreview, setFoldPreview] = useState<string>();
+    // Native events may share one Data Formulator card. Keep the selected exact anchor separate
+    // from the visual card focus so message/artifact boundaries remain independently addressable.
+    const [selectedNativeAnchor, setSelectedNativeAnchor] = useState<string>();
+    const focusNativeAnchor=(anchor:{sessionId?:string;seq:number;viewNodeId?:string})=>{
+        const id=nativeEventAnchorId(anchor);
+        setSelectedNativeAnchor(id);
+        const focus=resolveNativeAnchorFocus(anchor,{tableId:thread.key,
+            nodeIds:thread.nodeIds.flatMap(id=>[id,...threadGraph.membersOf(id)]),
+            chartIds:charts.map(chart=>chart.id),tableIds:[...tableById.keys()]});
+        if(focus)dispatch(dfActions.setFocused(focus));
+    };
+    const nativeBranchSourceDetails=(source:{sessionId:string;seq:number;kind:string;viewNodeId?:string;artifactId?:string;start?:number;end?:number;referenceEligibility?:string;forkEligibility?:string})=>
+        <Box role="note" sx={{fontSize:11,color:'text.secondary',px:1,py:0.25}}>
+            <button type="button" data-native-branch-source data-native-anchor-link={nativeEventAnchorId(source)}
+                aria-label={`Go to branch source ${source.kind}, event ${source.seq}`} onClick={event=>{event.stopPropagation();focusNativeAnchor(source);}}
+                style={{border:0,borderRadius:3,padding:'2px 4px',background:'transparent',color:'inherit',font:'inherit',fontSize:'inherit',textAlign:'left',cursor:source.viewNodeId?'pointer':'default'}}>
+                Branch source {source.kind}{source.artifactId ? ` ${source.artifactId}` : ''} in session {source.sessionId}, event {source.seq}{Number.isInteger(source.start) ? `, characters ${source.start}–${source.end}` : ''}{source.referenceEligibility ? `, reference ${source.referenceEligibility}` : ''}{source.forkEligibility ? `, native fork ${source.forkEligibility}` : ''}
+            </button>
+        </Box>;
+    const nativeAnchorDetails=(anchors:NativeThreadNodeMetadata['eventAnchors'])=>anchors?.length?<Box role="note" data-native-boundaries sx={{fontSize:11,color:'text.secondary',px:1,py:0.25}}>
+        {anchors.map(anchor=>{const anchorId=nativeEventAnchorId(anchor);return <button key={anchorId} type="button" id={`sina-native-anchor-${encodeURIComponent(anchorId)}`}
+            data-native-event-anchor={anchor.seq} data-native-anchor-id={anchorId} aria-pressed={selectedNativeAnchor===anchorId}
+            onClick={()=>setSelectedNativeAnchor(anchorId)}
+            style={{border:0,borderRadius:3,padding:'2px 4px',marginRight:3,background:selectedNativeAnchor===anchorId?'rgba(100,120,150,.18)':'transparent',color:'inherit',font:'inherit',fontSize:'inherit',cursor:'pointer'}}>
+            {anchor.role||anchor.kind} · event {anchor.seq}{Number.isInteger(anchor.start)?` · characters ${anchor.start}–${anchor.end}`:''}
+            {anchor.referenceEligibility?` · reference ${anchor.referenceEligibility}`:''}{anchor.forkEligibility?` · native fork ${anchor.forkEligibility}`:''}
+        </button>;})}
+        {forkNativeEvent && anchors.some(anchor => nativeEventAnchorId(anchor) === selectedNativeAnchor) &&
+            <Button size="small" disabled={forking} onClick={async event => {
+                event.stopPropagation();
+                const anchor = anchors.find(item => nativeEventAnchorId(item) === selectedNativeAnchor);
+                if (!anchor || forkPending.current) return;
+                forkPending.current = true;
+                setForking(true);
+                try { await forkNativeEvent({sessionId: anchor.sessionId, atSeq: anchor.seq}); }
+                finally { forkPending.current = false; setForking(false); }
+            }}>{forking ? 'Creating branch…' : 'Branch from selected event'}</Button>}
+    </Box>:null;
     useEffect(() => {
         if (!stackMotion) return;
         const timer = setTimeout(() => setStackMotion(undefined), 700);
@@ -946,8 +1127,19 @@ let SingleThreadGroupView: FC<{
     const pushChartsOf = (tableId: string, outputNodeId: string, keyPrefix: string, highlighted: boolean) => {
         const tableCharts = chartElements.filter(ce => ce.tableId === tableId);
         buildChartCards(tableCharts, focusedChartId, false)
-            .forEach((el, i) => timelineItems.push({ key: `${keyPrefix}-${tableId}-${i}`, outputNodeId, type: 'chart', highlighted, element: el,
-                chartType: charts.find(chart => chart.id === tableCharts[i]?.chartId)?.chartType }));
+            .forEach((el, i) => {
+                const chart=charts.find(item=>item.id===tableCharts[i]?.chartId) as (typeof charts[number]&{nativeBranchTargets?:{sessionId:string;sourceSessionId?:string;seq:number;kind:string;artifactId?:string;referenceEligibility?:string;forkEligibility?:string}[]})|undefined;
+                const metadata=nativeThreadMetadata.get(tableId);
+                const targets=metadata?.branchTargets||chart?.nativeBranchTargets||[];
+                const selected=focusedChartId===chart?.id;
+                const anchors=metadata?.eventAnchors;
+                const element=selected&&(targets.length||anchors?.length)?<Box sx={{width:'100%',minWidth:0}}>{el}{nativeAnchorDetails(anchors)}{targets.map(target=><Box key={`${target.sourceSessionId}:${target.seq}`} role="note" data-native-branch-target={target.seq}
+                    sx={{fontSize:11,color:'text.secondary',px:1,py:0.25}}>
+                    Branch boundary · source session {target.sourceSessionId} · event {target.seq}{target.artifactId?` · ${target.artifactId}`:''}
+                    {target.referenceEligibility?` · reference ${target.referenceEligibility}`:''}{target.forkEligibility?` · native fork ${target.forkEligibility}`:''}
+                </Box>)}</Box>:el;
+                timelineItems.push({ key: `${keyPrefix}-${tableId}-${i}`, outputNodeId, type: 'chart', highlighted, element, chartType:chart?.chartType });
+            });
     };
     const pushSourceRoot = (tableId: string, highlighted: boolean) => {
         timelineItems.push({ key: `origin-ref-${tableId}`, outputNodeId: tableId, type: 'table', tableId, highlighted, element: _buildRefChip(tableId) });
@@ -1010,6 +1202,9 @@ let SingleThreadGroupView: FC<{
     });
     const buildReportTimelineItem = (report: GeneratedReport, highlighted: boolean) => {
         const isFocused = focusedId?.type === 'report' && focusedId.reportId === report.id;
+        const metadata=nativeThreadMetadata.get(report.id);
+        const nativeTargets=metadata?.branchTargets||(report as GeneratedReport & {nativeBranchTargets?:{sessionId:string;sourceSessionId?:string;seq:number;kind:string;artifactId?:string;referenceEligibility?:string;forkEligibility?:string}[]}).nativeBranchTargets||[];
+        const nativeAnchors=metadata?.eventAnchors||(report as GeneratedReport & {nativeEventAnchors?:NativeThreadNodeMetadata['eventAnchors']}).nativeEventAnchors;
         const rowHL = highlighted || isFocused;
         const isGenerating = report.status === 'generating';
         const gutterIcon = isGenerating
@@ -1018,18 +1213,24 @@ let SingleThreadGroupView: FC<{
         return {
             key: `report-${report.id}`, outputNodeId: report.id, type: 'artifact' as const, highlighted: rowHL,
             reportId: report.id, gutterIcon,
-            element: <ThreadArtifactCard artifactType="report" title={report.title || t('report.untitled')}
+            element: <Box sx={{width:'100%',minWidth:0}}><ThreadArtifactCard artifactType="report" title={report.title || t('report.untitled')}
                 selected={isFocused} preview={<ReportMiniature chartIds={report.selectedChartIds || []} width={48} peek />}
                 notes={isGenerating ? t('report.composing') : undefined}
                 onClick={() => dispatch(dfActions.setFocused({ type: 'report', reportId: report.id }))}
                 actions={<ArtifactDeleteButton label={t('dataThread.deleteReport')}
-                    onClick={() => dispatch(dfActions.deleteGeneratedReport(report.id))} />} />,
+                    onClick={() => dispatch(dfActions.deleteGeneratedReport(report.id))} />} />
+                {isFocused&&nativeAnchorDetails(nativeAnchors)}{isFocused&&nativeTargets.map(target=><Box key={`${target.sourceSessionId}:${target.seq}`} role="note" data-native-branch-target={target.seq}
+                    sx={{fontSize:11,color:'text.secondary',px:1,py:0.25}}>
+                    Branch boundary · source session {target.sourceSessionId} · event {target.seq}{target.artifactId?` · ${target.artifactId}`:''}
+                    {target.referenceEligibility?` · reference ${target.referenceEligibility}`:''}{target.forkEligibility?` · native fork ${target.forkEligibility}`:''}
+                </Box>)}</Box>,
         };
     };
     const pushFile = (file: FileNode, highlighted: boolean) => {
         const selected = focusedId?.type === 'reference' ? focusedId.referenceId === file.id
             : canvasTarget?.type === 'file' && canvasTarget.fileName === file.path;
-        const isApp = isAppFile(file.path);
+        const isSinaApp = file.path.startsWith('sina-app/');
+        const isApp = isSinaApp || isAppFile(file.path);
         const rowHL = highlighted || selected;
         timelineItems.push({
             key: file.id, outputNodeId: file.id, type: 'artifact', highlighted: rowHL, filePath: file.path,
@@ -1037,9 +1238,9 @@ let SingleThreadGroupView: FC<{
                 sx={{ color: rowHL ? (isApp ? 'secondary.main' : 'primary.main') : iconTone.muted }} />,
             element: <Box className="data-thread-card-wrapper" sx={{ display: 'flex', width: '100%', minWidth: 0 }}>
                     <ThreadArtifactCard artifactType={isApp ? 'app' : 'file'} title={file.displayName} selected={selected}
-                        preview={isApp ? <AppMiniature path={file.path} version={file.contentHash} /> : undefined} notes={file.notes}
+                        preview={isApp && !isSinaApp ? <AppMiniature path={file.path} version={file.contentHash} /> : undefined} notes={file.notes}
                         onClick={() => dispatch(dfActions.setFocused({ type: 'file', fileName: file.path }))}
-                        actions={<ArtifactDeleteButton label={t('dataThread.deleteFile', { defaultValue: 'Delete file' })}
+                        actions={!isSinaApp && <ArtifactDeleteButton label={t('dataThread.deleteFile', { defaultValue: 'Delete file' })}
                             disabled={deletingFiles.has(file.path)} onClick={() => void deleteFile(file.path)} />} />
                 </Box>,
         });
@@ -1108,7 +1309,36 @@ let SingleThreadGroupView: FC<{
             });
             return;
         }
-        const card = <InteractionEntryCard entry={entry} highlighted={focusedId?.type !== 'conversation' && highlighted} />;
+        const native = turn as TextTurn & {
+            nativeBranchSource?: {sessionId:string;seq:number;kind:string;nodeId?:string;viewNodeId?:string;artifactId?:string;start?:number;end?:number;referenceEligibility?:string;forkEligibility?:string};
+            nativeBranchTargets?: {sessionId:string;sourceSessionId?:string;seq:number;kind:string;artifactId?:string;referenceEligibility?:string;forkEligibility?:string}[];
+            nativeEventAnchors?: {sessionId?:string;seq:number;kind:string;role?:string;start?:number;end?:number;referenceEligibility?:string;forkEligibility?:string}[];
+            nativeHistoryWarnings?: {code:string;sessionId?:string;atSeq?:number}[];
+        };
+        const source = native.nativeBranchSource;
+        const threadMetadata=nativeThreadMetadata.get(turn.id);
+        const selected = (focusedId?.type === 'text' && focusedId.textId === turn.id) || (focusedId?.type === 'conversation' && focusedId.anchorId === turn.id);
+        const messageCard = <><InteractionEntryCard entry={entry}
+            highlighted={focusedId?.type !== 'conversation' && highlighted} />{messageTime(turn)}</>;
+        const boundaryDetails = selected ? <Box role="note" data-native-boundaries sx={{fontSize:11,color:'text.secondary',px:1,py:0.25}}>
+            {nativeAnchorDetails(threadMetadata?.eventAnchors)}
+            {(native.nativeBranchTargets || []).map(target => <span key={`target:${target.sessionId}:${target.seq}`} data-native-branch-target={target.seq}>
+                Branch boundary · {target.kind}{target.artifactId ? ` ${target.artifactId}` : ''} · source session {target.sourceSessionId || ''} · event {target.seq}
+                {target.forkEligibility ? ` · native fork ${target.forkEligibility}` : ''}{' '}
+            </span>)}
+            {(native.nativeHistoryWarnings || []).map((warning, index) => <span key={`warning:${warning.code}:${index}`} data-native-history-warning={warning.code}>
+                Earlier history is incomplete or unverified{warning.atSeq !== undefined ? ` at event ${warning.atSeq}` : ''}{' '}
+            </span>)}
+        </Box> : null;
+        const historyControl = threadMetadata?.loadOlder && <Tooltip title="Show older messages">
+            <IconButton size="small" aria-label="Show older messages" data-load-older-history
+                onClick={() => void threadMetadata.loadOlder?.()} sx={{ p: 0.25 }}>
+                <KeyboardDoubleArrowUpIcon sx={{ fontSize: 16 }} />
+            </IconButton>
+        </Tooltip>;
+        const card = historyControl || (selected && (source || boundaryDetails))
+            ? <Box>{historyControl}{messageCard}{selected && source && nativeBranchSourceDetails(source)}{boundaryDetails}</Box>
+            : messageCard;
         // A prompt nothing answers (its replies were deleted) can be removed too.
         timelineItems.push({
             key: `textturn-prompt-${turn.id}-0`, turnId: turn.id, type: 'trigger', highlighted, interactionEntry: entry, actor: 'user',
@@ -1151,6 +1381,7 @@ let SingleThreadGroupView: FC<{
         // Off the focused chain an agent's reply may be just a dot on the rail (drawn in currentColor, so the
         // timeline can still recolour it when the chain reaches it); a reply waiting for an answer keeps its face.
         const quietReply = quietOffChainSteps(theme) && !workflow && !turn.form && !rowHL && !awaitingAnswer;
+        const nativeError = nativeChat && (turn as TextTurn & { nativeError?: boolean }).nativeError === true;
         const nativeRunning = nativeChat && (turn as TextTurn & { nativeRunning?: boolean }).nativeRunning === true;
         const gutterIcon = nativeChat && !workflow && !turn.form
             ? <ThreadBotIcon running={nativeRunning} />
@@ -1168,7 +1399,32 @@ let SingleThreadGroupView: FC<{
                 iconColor,
             );
         // A completed run's record is its closing message: one card with the run's steps, then its answer.
-        const card = workflow ? <WorkflowProgress turn={turn} selected={isFocused}
+        const native = turn as TextTurn & {
+            nativeBranchSource?: {sessionId:string;seq:number;kind:string;nodeId?:string;viewNodeId?:string;artifactId?:string;start?:number;end?:number;referenceEligibility?:string;forkEligibility?:string};
+            nativeBranchTargets?: {sessionId:string;sourceSessionId?:string;seq:number;kind:string;artifactId?:string;referenceEligibility?:string;forkEligibility?:string}[];
+            nativeEventAnchors?: {sessionId?:string;seq:number;kind:string;role?:string;start?:number;end?:number;referenceEligibility?:string;forkEligibility?:string}[];
+            nativeHistoryWarnings?: {code:string;sessionId?:string;atSeq?:number}[];
+        };
+        const source = native.nativeBranchSource;
+        const boundaryDetails = isFocused ? <Box role="note" data-native-boundaries sx={{fontSize:11,color:'text.secondary',px:1,py:0.25}}>
+            {nativeAnchorDetails(nativeThreadMetadata.get(turn.id)?.eventAnchors)}
+            {(native.nativeBranchTargets || []).map(target => <span key={`target:${target.sessionId}:${target.seq}`} data-native-branch-target={target.seq}>
+                Branch boundary · {target.kind}{target.artifactId ? ` ${target.artifactId}` : ''} · source session {target.sourceSessionId || ''} · event {target.seq}
+                {target.forkEligibility ? ` · native fork ${target.forkEligibility}` : ''}{' '}
+            </span>)}
+            {(native.nativeHistoryWarnings || []).map((warning, index) => <span key={`warning:${warning.code}:${index}`} data-native-history-warning={warning.code}>
+                Earlier history is incomplete or unverified{warning.atSeq !== undefined ? ` at event ${warning.atSeq}` : ''}{' '}
+            </span>)}
+        </Box> : null;
+        const nativeSteps = nativeChat ? turn.progressSteps : undefined;
+        const { nativeInteractions, nativeDurationMs } = turn as TextTurn & {
+            nativeInteractions?: NativeInteraction[]; nativeDurationMs?: number;
+        };
+        const statusOnly = nativeChat && !turn.form && !workflow && !nativeError
+            && (turn.content === 'Working…' || turn.content === 'Processing steps');
+        const card = statusOnly ? (!nativeSteps?.length && nativeRunning
+            ? <Typography role="status" sx={{ px: 1, py: 0.5, fontSize: textVar.xs, color: 'text.secondary' }}>Working…</Typography> : null)
+            : (workflow ? <WorkflowProgress turn={turn} selected={isFocused}
             answer={workflow.status === 'completed' && preview ? preview : undefined} />
         : turn.form?.kind === 'workflow' ? (
             <ThreadArtifactCard artifactType="workflow" title={turn.form.workflow.definition.name}
@@ -1177,15 +1433,18 @@ let SingleThreadGroupView: FC<{
                     onClick={() => dispatch(dfActions.removeTextTurn(turn.id))} />} />
         ) : (
             <ThreadResponseCard
-                responseKind={turn.form ? 'form' : 'agent'}
+                responseKind={nativeError ? 'error' : turn.form ? 'form' : 'agent'}
                 selected={isFocused}
                 highlighted={focusedId?.type !== 'conversation' && rowHL}
                 content={preview}
                 prominent={awaitingAnswer}
                 onSelect={openTurn}
-                onDelete={hasDependents || turn.id.startsWith('dsh:') ? undefined : () => dispatch(dfActions.removeTextTurn(turn.id))}
+                onDelete={hasDependents || nativeRunning ? undefined : () => {
+                    if (turn.id.startsWith('dsh:')) localStorage.setItem('sina:hidden-reply:' + turn.id, '1');
+                    dispatch(dfActions.removeTextTurn(turn.id));
+                }}
             />
-        );
+        ));
         const live: LiveStatus | undefined = nativeRunning || workflow?.status === 'running' ? 'running'
             : workflow?.status === 'paused' || (!workflow && !turn.answered && (turn.textKind === 'clarify' || turn.dataOperation
                 || (turn.form && turn.form.kind !== 'workflow')))
@@ -1196,7 +1455,16 @@ let SingleThreadGroupView: FC<{
             // A plain reply is marked as the agent's; workflows, forms and replies waiting on the user keep their icons.
             actor: !workflow && !turn.form && !live ? 'agent' as const : undefined,
             element: <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: '6px', width: '100%', minWidth: 0 }}>
-                <Box sx={{ flex: 1, minWidth: 0 }}>{card}</Box>
+                <Box sx={{ flex: 1, minWidth: 0 }}>
+                    {nativeChat && nativeInteractions?.map(item => <NativeInteractionCard key={item.id} interaction={item} />)}
+                    {!!nativeSteps?.length && <NativeToolActivity steps={nativeSteps} running={nativeRunning} durationMs={nativeDurationMs} />}
+                    {card}{card && messageTime(turn)}{isFocused && source && nativeBranchSourceDetails(source)}{boundaryDetails}
+                    {nativeChat && (turn as TextTurn & {nativeConnectorProposals?: { id: string; sessionId: string }[]})
+                        .nativeConnectorProposals?.map(plan => <SinaConnectorCard key={plan.id} {...plan} />)}
+                    {nativeChat && (turn as TextTurn & {nativeRatePlans?: { id: string; sessionId: string }[]})
+                        .nativeRatePlans?.map(plan => <SinaRatePlanCard key={plan.id} {...plan} />)}
+                    {nativeChat && (turn as TextTurn & {nativeLoadPlans?: { id: string; sessionId: string }[]})
+                        .nativeLoadPlans?.map(plan => <SinaLoadPlanCard key={plan.id} {...plan} />)}</Box>
             </Box>,
         };
     };
@@ -1430,8 +1698,9 @@ let SingleThreadGroupView: FC<{
 
     const conversationTargetId = thread.key;
     const openThreadConversation = () => {
+        const nodeIds = thread.nodeIds.flatMap(id => [id, ...threadGraph.membersOf(id)]);
         dispatch(dfActions.setFocused({ type: 'conversation', tableId: conversationTargetId,
-            nodeIds: thread.nodeIds.flatMap(id => [id, ...threadGraph.membersOf(id)]), ...(threadName ? { label: threadName } : {}) }));
+            nodeIds, ...(threadName ? { label: threadName } : {}) }));
     };
 
     /** Render one edge: a run of messages between items. Each user message starts a round. */
@@ -1480,7 +1749,11 @@ let SingleThreadGroupView: FC<{
                 const table = tableById.get(id);
                 if (!table) return;
                 if (!table.derive) {
-                    if (index === 0) pushSourceRoot(id, highlighted);
+                    // Native DSH results own table nodes after the agent message, not just at a thread root.
+                    const nativeResult = table.id.startsWith('dsh:') &&
+                        ((table as DictTable & { nativeDatasetVersion?: string }).nativeDatasetVersion ||
+                            chartElements.some(chart => chart.tableId === id));
+                    if (index === 0 || nativeResult) pushSourceRoot(id, highlighted);
                     return;
                 }
                 pushSourcesNote(table, highlighted);
@@ -1760,7 +2033,7 @@ let SingleThreadGroupView: FC<{
     const stepKind = (item: typeof timelineItems[0]): GlyphKind | undefined => item.actor
         ?? (item.type === 'chart' ? 'chart'
             : item.reportId ? 'report'
-            : item.filePath ? fileGlyphKind(item.filePath)
+            : item.filePath ? (item.filePath.startsWith('sina-app/') ? 'app' : fileGlyphKind(item.filePath))
             : item.tableId && item.type !== 'used-table' ? 'table' : undefined);
     const isStreamingTable = (tableId?: string) => {
         const table = tableId ? tableById.get(tableId) : undefined;
@@ -1771,12 +2044,14 @@ let SingleThreadGroupView: FC<{
         || isStreamingTable(item.tableId)
         || (item.reportId && generatedReports.find(report => report.id === item.reportId)?.status === 'generating'));
     const stepMarker = (item: typeof timelineItems[0], icon: React.ReactNode, live = isLiveStep(item),
-        kind = stepKind(item)) => nativeChat && (kind === 'user' || kind === 'agent')
+        kind = stepKind(item)) => nativeChat && (kind === 'chart' || kind === 'table' || kind === 'app')
+            ? <SinaThreadIcon kind={kind} />
+            : nativeChat && (kind === 'user' || kind === 'agent')
             ? <>{icon}</>
-            : <StepMarker icon={icon} on={item.highlighted || nativeChat} live={live} kind={kind} chartType={item.chartType} />;
+            : <StepMarker icon={icon} on={item.highlighted} live={live} kind={kind} chartType={item.chartType} />;
 
     // One timeline line: blue on the focused chain, grey elsewhere; dashed all along a collapsed thread.
-    const railColor = (on: boolean) => on || nativeChat ? alpha(theme.palette.primary.main, 0.6) : RAIL_GREY;
+    const railColor = (on: boolean) => on ? alpha(theme.palette.primary.main, 0.6) : RAIL_GREY;
     // A rail segment on one side of a box, as separate properties: its colour can be a CSS variable, which a
     // `border` shorthand would not survive everywhere.
     const rail = (on: boolean, side: 'Left' | 'Bottom' | 'Top' | 'Right' = 'Left', style?: 'solid' | 'dashed') => ({
@@ -1833,11 +2108,11 @@ let SingleThreadGroupView: FC<{
         if (isTrigger) {
             const entry = item.interactionEntry;
             const isFromUser = entry ? entry.from === 'user' : false;
-            const iconColor = item.highlighted || nativeChat
+            const iconColor = item.highlighted
                 ? (isFromUser ? theme.palette.custom.main : theme.palette.primary.main)
                 : iconTone.muted;
             // Off the focused chain an agent step may be just a dot on the rail; its face returns on the chain.
-            const quietAgentStep = quietOffChainSteps(theme) && !item.highlighted && !nativeChat && !!entry && !isFromUser && !item.gutterIcon;
+            const quietAgentStep = quietOffChainSteps(theme) && !item.highlighted && !!entry && !isFromUser && !item.gutterIcon;
             const gutterIcon = nativeChat && item.actor === 'user'
                 ? <ThreadUserIcon />
                 : item.isRunning
@@ -1849,7 +2124,7 @@ let SingleThreadGroupView: FC<{
                     : item.gutterIcon
                             ? React.isValidElement(item.gutterIcon)
                                 ? React.cloneElement(item.gutterIcon as React.ReactElement<any>, {
-                                    sx: [item.gutterIcon.props.sx || {}, { color: item.highlighted || nativeChat ? theme.palette.primary.main : iconColor }],
+                                    sx: [item.gutterIcon.props.sx || {}, { color: item.highlighted ? theme.palette.primary.main : iconColor }],
                                 })
                                 : item.gutterIcon
                             : entry
@@ -2098,7 +2373,7 @@ let SingleThreadGroupView: FC<{
         : rangeBlocks.some(block => block.indices.some(index => timelineItems[index].highlighted && timelineItems[index].type !== 'used-table'));
     // The thread head's text (label, chevron, chat icon) shares one tone, and its circle and every stretch of
     // its line another: all blue while its conversation is open or it holds the focused item, grey otherwise.
-    const lineHL = nativeChat || threadActive || (showItemFocus && timelineHL);
+    const lineHL = threadActive || (showItemFocus && timelineHL);
     const headTone = lineHL ? theme.palette.primary.main : theme.palette.text.disabled;
     // Off the focused chain the head's circle is as light as the line and the icons on it.
     const headMark = lineHL ? theme.palette.primary.main : iconTone.muted;
@@ -2152,6 +2427,7 @@ let SingleThreadGroupView: FC<{
             {t('dataThread.continuesIn', { defaultValue: 'Continues in {{label}}', label: continuesIn })}</Box>
     </ButtonBase>;
 
+    const continued = runRange[0] > 0;
     return <Box data-thread-active={threadActive ? 'true' : 'false'} data-thread-highlighted={shouldHighlightThread ? 'true' : 'false'}
         data-thread-entry={layoutKey} sx={{ ...sx,
             // An open conversation shows on the timeline (all of it blue), not as a background fill.
@@ -2177,7 +2453,6 @@ let SingleThreadGroupView: FC<{
             {(() => {
                 // A sub-thread continues its thread: the line runs in from above instead of starting at a
                 // circle, and its label is quieter.
-                const continued = runRange[0] > 0;
                 return (
                 <Box data-thread-flow-header data-thread-continued={continued || undefined} sx={{ display: 'flex', flexDirection: 'row', breakAfter: 'avoid' }}>
                     <Box sx={{ 
@@ -2188,15 +2463,38 @@ let SingleThreadGroupView: FC<{
                             ? <Box aria-hidden="true" sx={{ width: 0, flex: '1 1 0', minHeight: 14, ...rail(lineHL) }} />
                             : <>
                                 <Box sx={{ flex: '1 1 0', minHeight: 6 }} />
-                                <Box aria-hidden="true" sx={{ width: 18, height: 18, display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                {nativeSessionId && nativeControls ? <ButtonBase
+                                    aria-label={`Send prompts to ${threadLabel || 'this thread'}${nativeTitle ? `: ${nativeTitle}` : ''}`}
+                                    aria-pressed={nativeDestinationSelected}
+                                    title="Use this thread for the next prompt"
+                                    onClick={() => onSelectNativeDestination?.(nativeSessionId)}
+                                    sx={{ width: 18, height: 18, borderRadius: '50%', color: 'primary.main',
+                                        '&.Mui-focusVisible': { outline: '2px solid', outlineColor: 'primary.main' } }}>
+                                    <Box component="span" sx={{ width: 8, height: 8, borderRadius: '50%',
+                                        border: '1.5px solid currentColor', boxSizing: 'content-box',
+                                        bgcolor: nativeDestinationSelected ? 'currentColor' : 'transparent' }} />
+                                </ButtonBase> : <Box aria-hidden="true" sx={{ width: 18, height: 18, display: 'flex', alignItems: 'center', justifyContent: 'center',
                                     color: headMark }}>
                                     <Box component="span" sx={{ width: 8, height: 8, borderRadius: '50%',
                                         border: '1.5px solid currentColor', boxSizing: 'content-box' }} />
-                                </Box>
+                                </Box>}
                             </>}
                         <Box sx={{ width: 0, flex: '1 1 0', minHeight: 10, ...rail(lineHL) }} />
                     </Box>
                     <Box sx={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', pl: 0.5, gap: 0.5 }}>
+                        {!continued && renameDraft !== undefined ? <Box component="form"
+                            onSubmit={event => { event.preventDefault(); void saveThreadName(); }}
+                            sx={{ display: 'flex', alignItems: 'flex-start', gap: 0.5, flex: 1, minWidth: 0 }}>
+                            <TextField autoFocus fullWidth size="small" value={renameDraft} disabled={renaming}
+                                error={!!renameError} helperText={renameError || undefined}
+                                placeholder={threadLabel} onChange={event => setRenameDraft(event.target.value)}
+                                onFocus={event => event.target.select()}
+                                onKeyDown={event => { if (event.key === 'Escape' && !renaming) setRenameDraft(undefined); }}
+                                slotProps={{ htmlInput: { 'aria-label': `Name for ${threadLabel || 'thread'}`, maxLength: 120 } }}
+                                sx={{ minWidth: 0, '& .MuiInputBase-input': { fontSize: 12, py: 0.5, px: 0.75 } }} />
+                            <Button type="submit" size="small" sx={{ minWidth: 0, px: 0.5 }}
+                                disabled={renaming || !renameDraft.trim()}>Save</Button>
+                        </Box> : <>
                         <ButtonBase disabled={!onToggleHistory} onClick={onToggleHistory} aria-expanded={!historyCollapsed}
                             aria-label={historyCollapsed ? t('dataThread.expandThread', { defaultValue: 'Expand thread' }) : t('dataThread.collapseThread', { defaultValue: 'Collapse thread' })}
                             sx={{ minWidth: 0, display: 'flex', alignItems: 'center', gap: 0.25, borderRadius: 0.5, px: 0.25, ml: -0.25,
@@ -2208,20 +2506,31 @@ let SingleThreadGroupView: FC<{
                                 ...metaText({ fontSize: textVar.xs, textTransform: 'uppercase', letterSpacing: 0 }),
                                 overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
                             }}>
-                                {threadLabel}
+                                {threadLabel}{nativeTitle && ` · ${nativeTitle}`}
                             </Typography>
                             {onToggleHistory && (historyCollapsed
                                 ? <ChevronRightIcon className="thread-chevron" sx={{ fontSize: 16 }} />
                                 : <KeyboardArrowDownIcon className="thread-chevron" sx={{ fontSize: 16 }} />)}
                         </ButtonBase>
+                        {!continued && nativeSessionId && <IconButton size="small" aria-label="Rename thread" title="Rename thread"
+                            onClick={() => { setRenameError(''); setRenameDraft(nativeTitle || ''); }} sx={{ p: 0.25 }}>
+                            <EditOutlinedIcon sx={{ fontSize: 13 }} />
+                        </IconButton>}
                         <Box sx={{ flex: 1 }} />
+                        {!continued && nativeSessionId && nativeControls?.remove && <IconButton size="small"
+                            aria-label="Remove thread from analysis" title="Remove thread from analysis"
+                            onClick={() => nativeControls.remove?.(nativeSessionId)} sx={{ p: 0.25 }}>
+                            <DeleteIcon sx={{ fontSize: 13 }} />
+                        </IconButton>}
                         {/* The whole thread's chat, so only its first part offers it. */}
-                        {!continued && (!nativeChat || nativeOpenChat) && <Tooltip title={t('dataThread.openAsChat', { defaultValue: 'Open as chat' })}>
+                        {!continued && <Tooltip title={t('dataThread.openAsChat', { defaultValue: 'Open as chat' })}>
                             <IconButton size="small" aria-label={t('dataThread.openAsChat', { defaultValue: 'Open as chat' })}
-                                aria-pressed={threadActive} sx={conversationButtonSx} onClick={nativeChat && nativeOpenChat ? () => nativeOpenChat(thread.nodeIds) : openThreadConversation}>
+                                aria-pressed={threadActive} sx={conversationButtonSx} onClick={openThreadConversation}>
                                 <ForumOutlinedIcon />
                             </IconButton>
                         </Tooltip>}
+                        </>}
+
                     </Box>
                 </Box>
                 );
@@ -2489,7 +2798,7 @@ function layoutPreserveOrder(heights: number[], numColumns: number, columnHeight
     return columns;
 }
 
-export const DataThread: FC<{sx?: SxProps, centered?: boolean, denseColumns?: boolean, emptyStarter?: React.ReactNode, showComposer?: boolean}> = function ({ sx, centered = false, denseColumns = false, emptyStarter, showComposer = true }) {
+export const DataThread: FC<{sx?: SxProps, centered?: boolean, denseColumns?: boolean, emptyStarter?: React.ReactNode, showComposer?: boolean, spatialMode?: boolean, threadListHost?: HTMLElement | null, onChooseThread?: () => void}> = function ({ sx, centered = false, denseColumns = false, emptyStarter, showComposer = true, spatialMode = false, threadListHost, onChooseThread }) {
     const { t } = useTranslation();
     const [activitySelection, setActivitySelection] = useState<{ nodeId: string; executionId: string } | null>(null);
     useEffect(() => {
@@ -2546,7 +2855,9 @@ export const DataThread: FC<{sx?: SxProps, centered?: boolean, denseColumns?: bo
     }, [activeWorkspace?.id, dispatch]);
 
     let tables = useSelector(dfSelectors.getAllTables);
+    const nativeTimeline = React.useContext(NativeThreadControlsContext) !== undefined;
     let inputTables = useSelector(dfSelectors.getInputTables);
+    if (nativeTimeline) inputTables = inputTables.filter(table => !/^dsh:.*:chart:.*:table$/.test(table.id));
     let focusedId = useSelector((state: DataFormulatorState) => state.focusedId);
     useEffect(() => { setActivitySelection(null); }, [focusedId]);
     let charts = useSelector(dfSelectors.getAllCharts);
@@ -2677,9 +2988,10 @@ export const DataThread: FC<{sx?: SxProps, centered?: boolean, denseColumns?: bo
     useEffect(() => {
         // A click on a message opens its panel under the thread, which shrinks the thread and can hide the
         // message; it is revealed then too. Other clicks inside the thread leave it where it is.
+        if (nativeTimeline && focusedId?.type === 'chart') return;
         if (!focusedId || (focusedId.type !== 'text' && performance.now() - threadPointerAtRef.current < 400)) return;
         return revealInThread(viewport => findRevealTarget(viewport, focusedId, fileNodesRef.current));
-    }, [focusedId, revealInThread]);
+    }, [focusedId, revealInThread, nativeTimeline]);
     // A message the user just sent shows in the thread, with the agent's reply starting under it,
     // even when focus stays where it was (a report, a chart). Messages loaded with a session don't move it.
     const mountedAtRef = useRef(Date.now());
@@ -2889,7 +3201,7 @@ export const DataThread: FC<{sx?: SxProps, centered?: boolean, denseColumns?: bo
     const turnByIdTop = useMemo(() => new Map(textTurnsForHome.map(turn => [turn.id, turn])), [textTurnsForHome]);
 
     let chartElements = useMemo(() => {
-        return charts.filter(c => c.source == "user").flatMap((chart) => {
+        return charts.filter(chart => chart.source === 'user' || chart.id.startsWith('dsh:')).flatMap((chart) => {
             const table = getDataTable(chart, tables, charts, conceptShelfItems);
             if (!table) return [];
             let status: 'available' | 'pending' | 'unavailable' = chartSynthesisInProgress.includes(chart.id) ? 'pending' : 
@@ -2906,7 +3218,7 @@ export const DataThread: FC<{sx?: SxProps, centered?: boolean, denseColumns?: bo
                 chartId: chart.id,
                 tableId: table.id,
                 element,
-                onDelete: () => { dispatch(dfActions.deleteChartById(chart.id)); },
+                onDelete: chart.id.startsWith('dsh:') ? undefined : () => { dispatch(dfActions.deleteChartById(chart.id)); },
                 deleteTooltip: t('dataThread.deleteChart'),
                 unread: !!chart.unread,
             }];
@@ -2931,13 +3243,74 @@ export const DataThread: FC<{sx?: SxProps, centered?: boolean, denseColumns?: bo
     // Threads come from the branches of the item-and-message graph (design-docs/58,
     // rule 10). A source table starts a thread only once something follows it or
     // it has charts; otherwise it lives on the shelf alone.
-    const threadSpecs = useMemo(() => buildThreads(threadGraph, id => {
+    const graphThreads = useMemo(() => buildThreads(threadGraph, id => {
         const table = tableById.get(id);
         if (!table || table.derive || threadGraph.kindOf(id) !== 'table') return true;
         return threadGraph.followersOf(id).length > 0 || chartElements.some(chart => chart.tableId === id);
     }), [threadGraph, tableById, chartElements]);
 
     const hasWorkspaceContent = tables.length > 0 || workspaceFiles.length > 0 || externalReferenceCount > 0 || pendingTableCount > 0;
+    const destinations = React.useContext(NativeThreadControlsContext);
+    // In Sina, the native DSH session owns the conversation and composer.
+    // Data Formulator's graph can split sibling outputs into separate paths.
+    const threadSpecs = useMemo(() => {
+        if (!destinations) return graphThreads;
+        const bySession = new Map<string, ThreadSpec>();
+        const result: ThreadSpec[] = [];
+        for (const thread of graphThreads) {
+            const unowned: string[] = [];
+            for (const id of thread.nodeIds) {
+                const sessionId = destinations.resolve([id, ...threadGraph.membersOf(id)]);
+                if (!sessionId) { unowned.push(id); continue; }
+                let sessionThread = bySession.get(sessionId);
+                if (!sessionThread) {
+                    sessionThread = { ...thread, key: `native-session:${sessionId}`, nodeIds: [] };
+                    bySession.set(sessionId, sessionThread);
+                    result.push(sessionThread);
+                }
+                sessionThread.nodeIds.push(id);
+            }
+            if (unowned.length) result.push({ ...thread, nodeIds: unowned });
+        }
+        for (const thread of bySession.values()) {
+            thread.nodeIds.sort((a, b) => (threadGraph.nodes.get(a)?.createdAt ?? 0) - (threadGraph.nodes.get(b)?.createdAt ?? 0));
+        }
+        return result;
+    }, [destinations, graphThreads, threadGraph]);
+    const [selectedDestination, setSelectedDestination] = React.useState<string>();
+    const threadList = useMemo(() => {
+        if (!destinations) return [];
+        const items = threadSpecs.flatMap((thread, index) => {
+            const id = destinations.resolve(thread.nodeIds.flatMap(node => [node, ...threadGraph.membersOf(node)]));
+            return id ? [{ id, number: index + 1 }] : [];
+        });
+        if (!items.some(item => item.id === destinations.activeSessionId))
+            items.unshift({ id: destinations.activeSessionId, number: 1 });
+        return items;
+    }, [destinations, threadSpecs, threadGraph]);
+    const threadNavigation = destinations && threadListHost && createPortal(
+        <Box sx={{ display: 'grid', gap: 0.25 }}>
+            {threadList.map(({ id, number }) => {
+                const active = id === destinations.activeSessionId;
+                return <ButtonBase key={id} aria-current={active ? 'true' : undefined}
+                    onClick={() => { onChooseThread?.(); destinations.focus(id); }}
+                    sx={{ display: 'flex', justifyContent: 'flex-start', gap: 0.75, textAlign: 'left',
+                        px: 1, py: 0.75, borderRadius: '7px', minWidth: 0, color: 'text.primary',
+                        bgcolor: active ? 'rgba(48,103,138,.34)' : 'transparent',
+                        '&:hover': { bgcolor: 'action.hover' }, '&.Mui-focusVisible': { outline: '2px solid', outlineColor: 'primary.main' } }}>
+                    <Box component="span" aria-hidden="true" sx={{ width: 6, height: 6, borderRadius: '50%', flexShrink: 0,
+                        bgcolor: active ? '#81cbb5' : 'transparent', border: '1px solid #81cbb5' }} />
+                    <Typography component="span" noWrap sx={{ fontSize: 12 }}>
+                        {String(number).padStart(2, '0')} · {destinations.title(id) || 'Thread'}
+                    </Typography>
+                </ButtonBase>;
+            })}
+        </Box>, threadListHost);
+    const activeDestinations = destinations ? threadSpecs.filter(thread =>
+        destinations.resolve(thread.nodeIds) === destinations.activeSessionId) : [];
+    const rememberedDestination = destinations && selectedNativeThreadKeys.get(destinations.activeSessionId);
+    const activeDestinationKey = activeDestinations.find(thread =>
+        thread.key === (selectedDestination || rememberedDestination))?.key ?? activeDestinations[0]?.key;
     let hasContent = threadSpecs.length > 0 || hasWorkspaceContent;
 
     type ThreadEntry = {
@@ -3081,6 +3454,7 @@ export const DataThread: FC<{sx?: SxProps, centered?: boolean, denseColumns?: bo
     latestThreadKeyRef.current = undefined;
     pendingBreaksRef.current = {};
     let allThreadEntries: ThreadEntry[] = [];
+    const spatialEntries: ThreadEntry[] = [];
     // The shelf is not a thread, but it occupies the top of the first column,
     // so it packs alongside the threads as slot 0.
     if (inputTables.length > 0 || workspaceFiles.length > 0 || externalReferenceCount > 0 || pendingTableCount > 0) {
@@ -3099,7 +3473,7 @@ export const DataThread: FC<{sx?: SxProps, centered?: boolean, denseColumns?: bo
         const isLatest = thread === latestThread;
         if (isLatest) latestThreadKeyRef.current = expansionKey;
         const containsFocus = !!focusNodeId && thread.nodeIds.some(id => id === focusNodeId || threadGraph.membersOf(id).includes(focusNodeId));
-        const expanded = threadExpansion[expansionKey] ?? isLatest;
+        const expanded = threadExpansion[expansionKey] ?? (nativeTimeline && activeDestinationKey ? thread.key === activeDestinationKey : isLatest);
         const summary = summarizeNodes(thread.nodeIds, thread.rootId);
         const entry: ThreadEntry = {
             key: thread.key, thread, expansionKey, toggleKey: expansionKey,
@@ -3111,6 +3485,8 @@ export const DataThread: FC<{sx?: SxProps, centered?: boolean, denseColumns?: bo
             threadLabel: t('dataThread.threadIndex', { index: String(index + 1) }),
             threadName: t('dataThread.threadIndex', { index: String(index + 1) }),
         };
+        if (spatialMode) spatialEntries.push(isLatest ? {...entry, historyCollapsed:false} : entry);
+        if (destinations && thread.key.startsWith('native-session:')) { allThreadEntries.push(entry); return; }
         // A long thread breaks into sub-threads by what it made, at its blocks, like words wrapping
         // on a line; each sub-thread has its own header, opens and collapses on its own, and packs into
         // columns like threads do. Breaks once made are kept (sealed), so later turns or edits move none.
@@ -3184,13 +3560,35 @@ export const DataThread: FC<{sx?: SxProps, centered?: boolean, denseColumns?: bo
                 // data). An open file, app or report keeps its own row selected; the table it came from is
                 // only a context highlight.
                 focusedTableId={canvasOwnedByTurn || !['table', 'chart'].includes(focusedId?.type || '') ? undefined : focusedTableId}
-                sx={{ ...entrySx, breakInside: 'avoid' }} />;
+                sx={{ ...entrySx, breakInside: 'avoid', ...(destinations ? {
+                    '& button[aria-controls="data-source-shelf-content"] span.MuiTypography-noWrap[title]::before': {
+                        content: '""', display: 'inline-block', width: 14, height: 14, mr: '4px',
+                        verticalAlign: 'text-bottom', bgcolor: 'currentColor', transformOrigin: '50% 12.5%',
+                        mask: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16'/%3E%3Crect width='20' height='14' x='2' y='6' rx='2'/%3E%3C/svg%3E") center / contain no-repeat`,
+                    },
+                    '@media (prefers-reduced-motion: no-preference)': {
+                        '& button[aria-controls="data-source-shelf-content"]:is(:hover, :focus-visible) span.MuiTypography-noWrap[title]::before': {
+                            animation: 'sina-workspace-briefcase 700ms ease-in-out',
+                        },
+                        '@keyframes sina-workspace-briefcase': {
+                            '35%': { transform: 'translateY(-1px) rotate(-5deg)' },
+                            '70%': { transform: 'rotate(4deg)' },
+                        },
+                    },
+                } : {}) }} />;
         }
 
         const continuesIn = entry.continuesIn && next?.key !== entry.continuesIn.key ? entry.continuesIn : undefined;
         return <SingleThreadGroupView
             key={entry.key}
             thread={entry.thread!}
+            nativeDestinationSelected={!!activeDestinationKey && entry.key === activeDestinationKey}
+            onSelectNativeDestination={sessionId => {
+                const key = entry.thread!.key;
+                selectedNativeThreadKeys.set(sessionId, key);
+                setSelectedDestination(key);
+                destinations?.focus(sessionId);
+            }}
             threadLabel={entry.threadLabel}
             threadName={entry.threadName}
             threadSummary={entry.threadSummary}
@@ -3275,7 +3673,33 @@ export const DataThread: FC<{sx?: SxProps, centered?: boolean, denseColumns?: bo
     const entrySegments = computeThreadColumnLayout(entryHeights, fittableColumns, threadPanelHeight, lead)
         .map(indices => indices.map(index => allThreadEntries[index]));
 
-    let view = hasContent ? (
+    // Column continuation segments must not become independent canvas nodes.
+    const firstSpatialKey=new Map<string,string>();
+    for(const entry of spatialEntries)if(!firstSpatialKey.has(entry.thread!.key))firstSpatialKey.set(entry.thread!.key,entry.key);
+    const nodeOwner=new Map<string,string>();
+    for(const thread of threadSpecs)for(const nodeId of thread.nodeIds)nodeOwner.set(nodeId,thread.key);
+    const lastSegment=new Map<string,string>();
+    const spatialItems:SpatialThreadItem[]=spatialEntries.map((entry,index)=>{
+        const thread=entry.thread,previous=thread?lastSegment.get(thread.key):undefined;
+        const parentThread=thread?.branchFromId?nodeOwner.get(thread.branchFromId):undefined;
+        const parentId=previous||(parentThread?firstSpatialKey.get(parentThread):undefined);
+        if(thread)lastSegment.set(thread.key,entry.key);
+        const nodeIds=(entry.segmentNodeIds??thread?.nodeIds??[]).flatMap(id=>[id,...threadGraph.membersOf(id)]);
+        const turnsWithNativeMetadata=nodeIds.map(id=>turnByIdTop.get(id) as (TextTurn & {
+            nativeBranchSource?:{sessionId:string;seq:number;kind:string;viewNodeId?:string};
+            nativeEventAnchors?:unknown[];
+            nativeHistoryWarnings?:unknown[];
+        })|undefined).filter((turn):turn is NonNullable<typeof turn>=>!!turn);
+        const metadataTurn=turnsWithNativeMetadata.find(turn=>turn.nativeBranchSource||turn.nativeHistoryWarnings?.length)
+            ??turnsWithNativeMetadata.find(turn=>turn.nativeEventAnchors?.length);
+        const source=turnsWithNativeMetadata.find(turn=>turn.nativeBranchSource)?.nativeBranchSource;
+        return {id:entry.key,parentId,nodeIds,source:source?.viewNodeId?{...source,id:nativeEventAnchorId(source),viewNodeId:source.viewNodeId}:undefined,
+            initiallyOpen:thread===latestThread,title:entry.threadName||entry.threadLabel||t('dataThread.dataSources',{defaultValue:'Data sources'}),
+            summary:entry.threadSummary||entry.threadLines?.map(line=>line.text).join(' · ')||'',
+            ...(metadataTurn?{onSelect:()=>dispatch(dfActions.setFocused({type:'text',textId:metadataTurn.id}))}:{}),
+            content:<OpenedChatContext.Provider value={openedChat}>{renderThreadEntry(entry,spatialEntries[index+1])}</OpenedChatContext.Provider>};
+    });
+    let view = spatialMode ? <SpatialThreadCanvas items={spatialItems} /> : hasContent ? (
         <Box ref={threadScrollRef} onScroll={updateThreadScrollFade}
             onPointerDown={() => { threadPointerAtRef.current = performance.now(); }}
             onWheel={() => { userScrollAtRef.current = performance.now(); }}
@@ -3394,10 +3818,11 @@ export const DataThread: FC<{sx?: SxProps, centered?: boolean, denseColumns?: bo
                     flex: 1,
                     minHeight: 0,
                 }}>
+                {threadNavigation}
                 <ToolActivitySelectionContext.Provider value={activitySelection}>{view}</ToolActivitySelectionContext.Provider>
-                <ScrollFadeEdge visible={moreThreadContentAbove} edge="top" />
-                <ScrollFadeEdge visible={moreThreadContentBelow} />
-                {hasContent && <OverlayScrollbar scrollRef={threadScrollRef} resetKey={allThreadEntries.length} />}
+                <ScrollFadeEdge visible={!spatialMode&&moreThreadContentAbove} edge="top" />
+                <ScrollFadeEdge visible={!spatialMode&&moreThreadContentBelow} />
+                {hasContent&&!spatialMode&&<OverlayScrollbar scrollRef={threadScrollRef} resetKey={allThreadEntries.length} />}
             </Box>
             {showComposer && <SimpleChartRecBox />}
         </Box>

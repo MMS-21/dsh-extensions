@@ -1,0 +1,5 @@
+@import "tailwindcss" source(none);
+@import "frost-ui/presets/glass.css";
+@import "frost-ui/tokens.css";
+@source "./node_modules/frost-ui/dist/components/ChatComposer.js";
+@source "./node_modules/frost-ui/dist/lib/glyph.js";
