@@ -766,6 +766,63 @@ html[data-windows-titlebar] .mP3x-q_frame[data-shell-sidebar-width] .mP3x-q_hand
 .shell-trajectory-button:focus-visible, .shell-chat-back:focus-visible { outline: 2px solid var(--dsw-focus-ring-color, currentColor); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { .shell-trajectory-button svg { animation: none !important; } }
 
+/* Composer status bar: Hermes-style chips for workspace, session, access
+   and version, laid out beside the existing activity/cache/agent/context. */
+.GRgSLq_dock { gap: 6px; padding: 0 2px; }
+.GRgSLq_dock .hNGZaa_pill,
+.GRgSLq_dock .asl_root,
+.GRgSLq_dock .A6Bq1a_trigger { font-size: 11px; }
+.GRgSLq_dock .hNGZaa_pill { gap: 6px; color: var(--dsw-alias-label-secondary); }
+.GRgSLq_dock .asl_root { gap: 6px; color: var(--dsw-alias-label-secondary); }
+.GRgSLq_dock .A6Bq1a_trigger { gap: 4px; }
+.GRgSLq_dock .dsh-status-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 5px;
+  font-size: 11px;
+  line-height: 1;
+  color: var(--dsw-alias-label-secondary);
+  white-space: nowrap;
+  user-select: none;
+}
+.GRgSLq_dock .dsh-status-chip + .dsh-status-chip {
+  border-left: 1px solid var(--dsw-alias-border, rgba(127, 127, 128, .25));
+  padding-left: 7px;
+}
+.GRgSLq_dock .dsh-status-chip:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+.GRgSLq_dock .dsh-status-chip > svg { flex: none; width: 13px; height: 13px; }
+.GRgSLq_dock .dsh-status-chip .dsh-status-label { color: inherit; }
+.GRgSLq_dock .dsh-status-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+}
+.GRgSLq_dock .dsh-status-toggle:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
+.GRgSLq_dock .dsh-status-toggle svg { width: 13px; height: 13px; }
+.GRgSLq_dock .dsh-status-compact { display: none; }
+.GRgSLq_dock[data-statusbar-collapsed="true"] .dsh-status-chip:not(.dsh-status-compact),
+.GRgSLq_dock[data-statusbar-collapsed="true"] .hNGZaa_pill,
+.GRgSLq_dock[data-statusbar-collapsed="true"] .asl_root,
+.GRgSLq_dock[data-statusbar-collapsed="true"] .A6Bq1a_root { display: none; }
+.GRgSLq_dock[data-statusbar-collapsed="true"] .dsh-status-compact { display: inline-flex; }
+@media (max-width: 1240px) { .GRgSLq_dock .dsh-status-chip[data-status="session"] { display: none; } }
+@media (max-width: 1100px) { .GRgSLq_dock .dsh-status-chip[data-status="version"] { display: none; } }
+
 `;
     function compactTrajectoryHeader() {
       const mounted=new Map();
@@ -898,6 +955,140 @@ html[data-windows-titlebar] .mP3x-q_frame[data-shell-sidebar-width] .mP3x-q_hand
       attach();
       return {attach,dispose(){end(false);frameObserver?.disconnect();document.removeEventListener('pointerdown',down,true);document.removeEventListener('pointermove',move,true);document.removeEventListener('pointerup',up,true);document.removeEventListener('pointercancel',up,true);frame?.removeAttribute('data-shell-sidebar-width');frame?.removeAttribute('data-shell-resize-dragging');}};
     }
+    function composerStatusBar() {
+      const key='dsh.shell.statusbar.collapsed';
+      let dock=null, bodyObserver=null, frame=0, disposed=false;
+      let workspaceChip=null, sessionChip=null, accessChip=null, versionChip=null, compact=null, toggle=null;
+
+      const svg=path=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
+      const icons={
+        workspace:svg('M4 4h6v2H4zm0 14h16v2H4zM20 8h2v10h-2zM2 6h2v12H2zm8 0h10v2H10z'),
+        session:svg('M12 22a5 5 0 0 0 5-5c0-1.5-.5-3-1.5-4.5V9a5 5 0 1 0-10 0v3.5C6.5 17 7 18.5 7 20a5 5 0 0 0 5 5Z'),
+        access:svg('M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6l-7-3Zm-3 8 2 2 4-4'),
+        version:svg('M9 3h2v5H9zm6 0h2v5h-2zm-7 7h2v4H8zm6 0h2v4h-2zm-7 6h2v5H7zm6 0h2v5h-2zM3 8h18v2H3zm0 6h18v2H3z'),
+        collapse:svg('m6 9 6 6 6-6'),
+        expand:svg('m6 15 6-6 6 6')
+      };
+
+      const makeChip=(status,iconNode,title)=>{
+        const el=document.createElement('span');
+        el.className='dsh-status-chip';
+        el.dataset.status=status;
+        el.title=title;
+        el.setAttribute('aria-label',title);
+        el.innerHTML=`${iconNode}<span class="dsh-status-label"></span>`;
+        return el;
+      };
+
+      const setLabel=(el,text)=>{
+              const label=el?.querySelector('.dsh-status-label');
+              if(label&&label.textContent!==text)label.textContent=text;
+            };
+
+            const versionText=()=>{
+                    const match=navigator.userAgent.match(/dsh-desktop\/([0-9][^\s;]*)/);
+                    return match?match[1]:'DSH';
+                  };
+
+                  let toggleBound=false;
+                  const toggleStatusBar=(event)=>{
+                    if(!event.target?.closest?.('.dsh-status-toggle'))return;
+                    const current=event.target.closest('.dsh-status-toggle');
+                    const collapsed=dock?.getAttribute('data-statusbar-collapsed')==='true';
+                    dock?.setAttribute('data-statusbar-collapsed',String(!collapsed));
+                    const label=collapsed?'Expand status bar':'Collapse status bar';
+                    current.setAttribute('aria-label',label);
+                    current.title=label;
+                    current.innerHTML=collapsed?icons.expand:icons.collapse;
+                    document.querySelectorAll('.GRgSLq_dock .dsh-status-toggle').forEach(el=>{
+                      if(el===current)return;
+                      el.setAttribute('aria-label',label);
+                      el.title=label;
+                      el.innerHTML=collapsed?icons.expand:icons.collapse;
+                    });
+                    try{localStorage.setItem(key,collapsed?'1':'0');}catch{}
+                  };
+                  if(!toggleBound){
+                    document.addEventListener('click',toggleStatusBar,true);
+                    toggleBound=true;
+                  }
+
+            const refresh=()=>{
+                    if(disposed)return;
+                    const children=[...dock.children];
+                    const ours=[workspaceChip,sessionChip,accessChip,versionChip,compact];
+                    const app=children.filter(el=>!ours.includes(el)&&el!==toggle);
+                    if(children[0]!==workspaceChip||children[children.length-1]!==toggle){
+                      dock.append(...ours,...app,toggle);
+                    }
+                    const active=document.querySelector('.wnFoaW_folderActive')?.closest('.wnFoaW_projectRow')?.querySelector('.wnFoaW_title');
+                    if(active&&workspaceChip)setLabel(workspaceChip,active.textContent.trim());
+                    const selected=document.querySelector('.wnFoaW_selected');
+                    const age=selected?.querySelector('.wnFoaW_time')?.textContent?.trim();
+                    if(age&&sessionChip)setLabel(sessionChip,age);
+                    const mode=document.querySelector('[aria-label^="Access mode"]');
+                    const modeText=mode?.textContent.trim()||mode?.getAttribute('aria-label')?.replace(/^Access mode, current:\s*/i,'');
+                    if(modeText&&accessChip)setLabel(accessChip,modeText);
+                  };
+
+      const mount=()=>{
+        if(disposed)return;
+        const next=document.querySelector('.GRgSLq_dock');
+        if(!next)return;
+        if(next===dock&&next.querySelector('.dsh-status-chip[data-status="workspace"]'))return;
+        [workspaceChip,sessionChip,accessChip,versionChip,compact,toggle].forEach(el=>el?.remove());
+        dock=next;
+        workspaceChip=sessionChip=accessChip=versionChip=compact=toggle=null;
+
+        workspaceChip=makeChip('workspace',icons.workspace,'Current workspace');
+        sessionChip=makeChip('session',icons.session,'Active session age');
+        accessChip=makeChip('access',icons.access,'Access mode');
+        versionChip=makeChip('version',icons.version,'DSH desktop version');
+        compact=document.createElement('span');
+        compact.className='dsh-status-chip dsh-status-compact';
+        compact.setAttribute('aria-label','Status bar collapsed');
+        compact.innerHTML=`${icons.session}<span class="dsh-status-label">Status</span>`;
+        toggle=document.createElement('button');
+        toggle.type='button';
+        toggle.className='dsh-status-toggle';
+        toggle.innerHTML=icons.collapse;
+                toggle.title='Collapse status bar';
+                toggle.setAttribute('aria-label','Collapse status bar');
+
+        [...dock.children].forEach(el=>{
+                  if(el!==workspaceChip&&el!==sessionChip&&el!==accessChip&&el!==versionChip&&el!==compact&&el!==toggle){
+                    dock.appendChild(el);
+                  }
+                });
+                dock.append(workspaceChip,sessionChip,accessChip,versionChip,compact,toggle);
+                setLabel(versionChip,versionText());
+
+        try{
+          if(localStorage.getItem(key)==='1'){
+                      dock.setAttribute('data-statusbar-collapsed','true');
+                      toggle.innerHTML=icons.expand;
+                      toggle.title='Expand status bar';
+                      toggle.setAttribute('aria-label','Expand status bar');
+                    }
+        }catch{}
+        refresh();
+      };
+
+      const schedule=()=>{if(frame||disposed)return;frame=requestAnimationFrame(()=>{frame=0;mount();refresh();});};
+
+      bodyObserver=new MutationObserver(schedule);
+      bodyObserver.observe(document.body,{subtree:true,childList:true});
+      mount();
+
+      return {dispose(){
+        disposed=true;
+        if(frame)cancelAnimationFrame(frame);
+        bodyObserver?.disconnect();
+        [workspaceChip,sessionChip,accessChip,versionChip,compact,toggle].forEach(el=>el?.remove());
+        dock?.removeAttribute('data-statusbarReady');
+        dock?.removeAttribute('data-statusbar-collapsed');
+      }};
+    }
     return {apply(ctx) {
       const id='@local/dsh-shell-theme/sidebar.css';
       document.getElementById(id)?.remove();
@@ -906,8 +1097,9 @@ html[data-windows-titlebar] .mP3x-q_frame[data-shell-sidebar-width] .mP3x-q_hand
       style.textContent=CSS;
       document.head.appendChild(style);
       const disposeIcons=animatedIcons.mountAnimatedIcons();
-      const disposeTrajectory=compactTrajectoryHeader();
-      const sidebarResize=compactSidebarResize();
+            const disposeTrajectory=compactTrajectoryHeader();
+            const sidebarResize=compactSidebarResize();
+            const statusBar=composerStatusBar();
       const syncRowTitles=()=>{
         for(const element of document.querySelectorAll('.wtg9ga_root .GAkraW_root .wnFoaW_title')){
           if(element.scrollWidth>element.clientWidth+1)element.setAttribute('title',element.textContent||'');
@@ -948,7 +1140,7 @@ html[data-windows-titlebar] .mP3x-q_frame[data-shell-sidebar-width] .mP3x-q_hand
           }]:[]
         }),'shell-theme: conversation views menu');
       });
-      ctx.effect(()=>()=>{ labelObserver.disconnect();sidebarResize.dispose();disposeTrajectory();disposeIcons();style.remove();window.removeEventListener('resize',scheduleRowTitles); });
+      ctx.effect(()=>()=>{ labelObserver.disconnect();sidebarResize.dispose();disposeTrajectory();disposeIcons();statusBar.dispose();style.remove();window.removeEventListener('resize',scheduleRowTitles); });
     }};
   },
 });
