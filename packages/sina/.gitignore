@@ -1,4 +1,6 @@
 .e2e/
+# Local desktop installer recovery snapshots; keep them off release branches.
+/desktop-undo-rollback-*/
 native/approved/view.cjs
 native/approved/view.css
 native/approved/module.js
