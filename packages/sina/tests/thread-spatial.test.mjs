@@ -45,10 +45,14 @@ test('spatial canvas keeps thread-card content selected-only and coalesces point
   assert.match(source,/event\.target!==event\.currentTarget/);
   assert.match(source,/event\.target\.isContentEditable/);
   assert.match(source,/if\(!moveMode\|\|!target\.closest\('\.sina-spatial-card-heading'\)\)return/);
-  assert.match(workspace,/Temporary layout/);
-  assert.match(workspace,/spatialMode\s*\|\|\s*narrow\s*\?\s*'minmax\(0, 1fr\)'/);
-  assert.match(workspace,/!narrow && !spatialMode && <Box role="separator"/);
-  assert.match(workspace,/spatialMode \|\| \(narrow && !showCanvas\) \? 'none' : 'flex'/);
+  assert.match(source,/onClick=\{reset\}>Reset layout/);
+  assert.match(source,/const reset=\(\)=>\{setPositions\(initial\);setPan\(\{x:0,y:0\}\);setZoom\(1\);setMoveMode\(false\);\}/);
+  assert.match(workspace,/const showThreads = !narrow \|\| !canvasOnly;/);
+  assert.match(workspace,/const showCanvas = !narrow \|\| canvasOnly;/);
+  assert.match(workspace,/const split = showThreads && showCanvas;/);
+  assert.match(workspace,/gridTemplateColumns: split \? [^\n]+ : 'minmax\(0, 1fr\)'/);
+  assert.match(workspace,/split && <Box role="separator"/);
+  assert.match(workspace,/<Box data-sina-canvas sx=\{\{[^}]*display: showCanvas \? 'flex' : 'none'/);
   assert.match(source,/event\.key==='Enter'.*setInspectorId\(item\.id\)/);
   assert.match(source,/item\.onSelect\?\.\(\)/);
   const dataThread=await readFile(new URL('../upstream/overrides/src/views/DataThread.tsx',import.meta.url),'utf8');
