@@ -6,7 +6,8 @@ import type {HTMLAttributes} from 'react';
 import {LazyMotion,domMin,m,useAnimation,useReducedMotion} from 'motion/react';
 import type {Variants} from 'motion/react';
 import {createRoot} from 'react-dom/client';
-import {FilesIcon,EllipsisIcon,MoonStarIcon,MonitorIcon,PresentationIcon,ChartNoAxesCombinedIcon,SearchIcon,SlidersHorizontalIcon,SquarePenIcon,PlusIcon,ArrowUpIcon,CopyIcon,ThumbsUpIcon,ThumbsDownIcon,GitBranchIcon} from '@animateicons/react/lucide';
+import {FilesIcon,EllipsisIcon,MoonStarIcon,MonitorIcon,PresentationIcon,ChartNoAxesCombinedIcon,SearchIcon,SlidersHorizontalIcon,PlusIcon,ArrowUpIcon,CopyIcon,ThumbsUpIcon,ThumbsDownIcon,GitBranchIcon} from '@animateicons/react/lucide';
+import {ChevronRightIcon,PanelLeftCloseIcon,PanelLeftOpenIcon,PinOffIcon,SettingsIcon} from '@animateicons/react/lucide';
 export interface AnimatedIconHandle{startAnimation:()=>void;stopAnimation:()=>void}
 interface Props extends Omit<HTMLAttributes<HTMLDivElement>,'color'|'onDrag'|'onDragStart'|'onDragEnd'|'onAnimationStart'|'onAnimationEnd'|'onAnimationIteration'>{size?:number;duration?:number;isAnimated?:boolean;color?:string}
 // cn only joins the single base class and the caller's class in these icons.
@@ -89,6 +90,17 @@ export function mountCpuIcon(node:HTMLElement){
  return {setRunning,dispose:()=>root.unmount()};
 }
 
+// Original app icon: a chat bubble with a plus (dsw-icon-new-chat-outline), not a pen.
+export const ChatPlusIcon=forwardRef<AnimatedIconHandle,Props>(({onMouseEnter,onMouseLeave,className,size=24,duration=1,isAnimated=true,color,...props},ref)=>{
+ const controls=useAnimation(),reduced=useReducedMotion(),isControlled=useRef(false);
+ useImperativeHandle(ref,()=>{isControlled.current=true;return{startAnimation:()=>reduced?controls.start('normal'):controls.start('animate'),stopAnimation:()=>controls.start('normal')};});
+ const handleEnter=useCallback((e?:React.MouseEvent<HTMLDivElement>)=>{if(!isAnimated||reduced)return;if(!isControlled.current)controls.start('animate');else onMouseEnter?.(e as any);},[controls,reduced,isAnimated,onMouseEnter]);
+ const handleLeave=useCallback((e?:React.MouseEvent<HTMLDivElement>)=>{if(!isControlled.current)controls.start('normal');else onMouseLeave?.(e as any);},[controls,onMouseLeave]);
+ const bodyVariants:Variants={normal:{pathLength:1,opacity:1},animate:{pathLength:[0,1],opacity:[0,1],transition:{duration:.5*duration,ease:[.16,1,.3,1]}}};
+ return <LazyMotion features={domMin} strict><m.div className={cn('inline-flex items-center justify-center',className)} onMouseEnter={handleEnter} onMouseLeave={handleLeave} {...props} style={{color,...props.style}}><m.svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" animate={controls} initial="normal"><m.path d="M3.556365 16.87515C2.381175 14.83932 1.981005 12.447525 2.429535 10.14009C2.87808 7.832655 4.14513 5.76495 5.99739 4.31769C7.84965 2.87043 10.16241 2.141055 12.50982 2.263875C14.85723 2.386695 17.08125 3.35343 18.77235 4.98609C20.4685 6.619035 21.27 15.82935 19.88805 17.73135C18.50625 19.5432 16.33365 19.7941 17.48736 18.69075C17.7568 20.8122 17.15443 20.2398 18.40551 20.09505C17.0112 21.4302 16.30344 20.3397 18.60801 20.04255C15.01695 21.75375 11.03835 21.4992 7.974835 21.4992C5.961195 21.4992 4.916385 21.0579 3.081495 21.4992" variants={bodyVariants}/><m.path d="M12 7.5V16.5" variants={bodyVariants}/><m.path d="M7.5 12H16.5" variants={bodyVariants}/></m.svg></m.div></LazyMotion>;
+});
+ChatPlusIcon.displayName='ChatPlusIcon';
+
 export function mountAnimatedIcons(){
  if(typeof document.querySelectorAll!=='function'||typeof MutationObserver==='undefined')return()=>{};
  const cron='.wtg9ga_root .wtg9ga_panelRow:is([aria-label="Schedules"],[aria-label="Automation tasks" i])';
@@ -98,15 +110,22 @@ export function mountAnimatedIcons(){
   {selector:add,Component:FolderPlusIcon},
   {selector:'.wtg9ga_root .wtg9ga_panelRow[aria-label="Artifacts"]',Component:FilesIcon,target:'.wtg9ga_panelGlyph'},
   {selector:'.wtg9ga_root .wtg9ga_panelRow[aria-label="Plugins"]',Component:PlugZapIcon,target:'.wtg9ga_panelGlyph'},
-  {selector:'.wtg9ga_root .wtg9ga_panelRow[aria-label="Sina"]',Component:DatabaseIcon,target:'.wtg9ga_panelGlyph'},
+  {selector:'.wtg9ga_root .wtg9ga_panelRow:is([aria-label="Sina"],[aria-label="Connected data" i])',Component:DatabaseIcon,target:'.wtg9ga_panelGlyph'},
   {selector:'.wtg9ga_root .wtg9ga_panelRow[aria-haspopup="menu"]',Component:EllipsisIcon,target:'.wtg9ga_panelGlyph'},
   {selector:'.wtg9ga_root .wtg9ga_panelRow[aria-label="Dreamer"]',Component:MoonStarIcon,target:'.wtg9ga_panelGlyph'},
   {selector:'.wtg9ga_root .wtg9ga_panelRow:is([aria-label*="Power BI"],[aria-label*="PowerBI"])',Component:ChartNoAxesCombinedIcon,target:'.wtg9ga_panelGlyph'},
   {selector:'.wtg9ga_root .wtg9ga_panelRow[aria-label*="Desktop"]',Component:MonitorIcon,target:'.wtg9ga_panelGlyph'},
   {selector:'.wtg9ga_root .wtg9ga_panelRow[aria-label*="Whiteboard"]',Component:PresentationIcon,target:'.wtg9ga_panelGlyph'},
-  {selector:'.wtg9ga_root .wtg9ga_newSession',Component:SquarePenIcon,inline:'.wtg9ga_newSessionContent'},
+  {selector:'.wtg9ga_root .wtg9ga_newSession',Component:ChatPlusIcon,inline:'.wtg9ga_newSessionContent'},
   {selector:'.wtg9ga_root .GAkraW_searchButton',Component:SearchIcon},
   {selector:'.wtg9ga_root .GAkraW_iconButton[aria-label="View options" i]',Component:SlidersHorizontalIcon},
+
+  {selector:'.wtg9ga_root .wnFoaW_projectRow button.wnFoaW_iconButton:has([data-icon*="new-chat"])',Component:ChatPlusIcon},
+  {selector:'.wtg9ga_root .shell-pinned summary',Component:ChevronRightIcon,target:'.shell-pinned-chevron'},
+  {selector:'.wtg9ga_root .shell-pinned-unpin',Component:PinOffIcon},
+  {selector:'.wtg9ga_root button[aria-label="Settings" i]',Component:SettingsIcon},
+  {selector:'.wtg9ga_root:not(.wtg9ga_collapsed) button[data-sidebar-toggle]',Component:PanelLeftCloseIcon},
+  {selector:'html[data-windows-titlebar] .wtg9ga_root.wtg9ga_collapsed button[data-sidebar-toggle]',Component:PanelLeftOpenIcon},
   {selector:'.GRgSLq_root .GRgSLq_add',Component:PlusIcon},
   // Never cover a live Stop button or the host's sending spinner.
   {selector:'.GRgSLq_root .GRgSLq_primary:is([aria-label="Send" i],[aria-label="Send message" i]):not([data-sending])',Component:ArrowUpIcon},
@@ -158,6 +177,6 @@ export function mountAnimatedIcons(){
  const observer=new MutationObserver(records=>{
   if(records.some(record=>record.target instanceof Element&&record.target.closest('.wtg9ga_root,.GRgSLq_root,._1KfHza_actions')||[...record.addedNodes].some(node=>node instanceof Element&&(node.matches('.wtg9ga_root,.GRgSLq_root,._1KfHza_actions')||node.querySelector('.wtg9ga_root,.GRgSLq_root,._1KfHza_actions')))))schedule();
  });
- observer.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['aria-label','data-sending','disabled','aria-pressed','data-active','data-unavailable','aria-disabled']});scan();
+ observer.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['aria-label','data-sending','disabled','aria-pressed','aria-expanded','data-active','data-unavailable','aria-disabled']});scan();
  return()=>{disposed=true;observer.disconnect();cancelAnimationFrame(frame);for(const[button,entry]of mounted)remove(button,entry);};
 }

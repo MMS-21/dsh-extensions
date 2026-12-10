@@ -3,8 +3,7 @@
 A ChatGPT-inspired styling layer for DSH's left sidebar. Uses native system
 fonts, 14px navigation labels, 36px expanded navigation targets, 10px row
 corners, theme-aware hover colors, keyboard focus and reduced-motion support.
-The expanded sidebar defaults to 220px. Its resize handle keeps an invisible
-hit area and reveals the divider on hover or drag.
+The expanded sidebar defaults to 240px, with 205px as the floor. Its resize handle keeps an invisible hit area and reveals the divider on hover or drag.
 
 The conversation header keeps a single compact title row. A CPU button opens
 Trajectory and animates throughout a working agent turn. A Back to Chat button
@@ -173,4 +172,4 @@ Final glass pass: removed custom 56px rail layout and extra tooltips, restoring 
 
 Removed the active composer-seat opaque gradient, desktop sidebar tint/shadow and sidebar bottom fade in glass mode. Solid accessibility fallback and drawer backgrounds remain. Transparent native caption controls installed and archive hash verified; both theme copies updated through the backup installer. Build, JavaScript syntax and CSS parsing passed. Final live appearance has not been reviewed.
 
-Sidebar refinement: the resize boundary stays visually quiet until hover or drag. The theme lets the Windows desktop sidebar resize below DSH's 264px limit to 208px and calls the native collapse control when dragged to 196px. The chosen open width is saved locally. Workspace names use 12px text, and the expanded navigation rows sit closer together. Drawer and collapsed layouts retain their native behavior. A browser fixture checked a 230px resize and the collapse threshold; live DSH still needs a visual reload check.
+Sidebar refinement: the resize boundary stays visually quiet until hover or drag. The theme lets the Windows desktop sidebar resize below DSH's 264px limit to 208px and calls the native collapse control when dragged to 196px. The chosen open width is saved locally. Workspace names use 13px text on 28px rows, and a title that is clipped gets a native hover tooltip with the full name. Drawer and collapsed layouts retain their native behavior. A browser fixture checked a 230px resize and the collapse threshold; live DSH still needs a visual reload check.

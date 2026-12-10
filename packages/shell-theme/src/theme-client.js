@@ -2,6 +2,7 @@ window.__ModuleLoader__.load({
   id:'@local/dsh-shell-theme',
   factory(require) {
     const React=require('react'),h=React.createElement;
+    const {createPortal}=require('react-dom');
     /*__ANIMATED_ICONS__*/
     const useStore=store=>React.useSyncExternalStore(React.useCallback(cb=>store.subscribe(cb),[store]),()=>store.getSnapshot());
     function PinnedRow({session,active,unpinAccess,open,unpin}) {
@@ -14,17 +15,34 @@ window.__ModuleLoader__.load({
           h('svg',{width:14,height:14,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.7,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true},h('path',{d:'m3 3 18 18M9 9l-3 3 6 6 3-3m-3-9 3-3 6 6-3 3M3 21l5-5'})))),error&&h('p',{role:'alert',className:'shell-pinned-error'},error));
     }
     function Pinned({children,wide,workspaces,sessions,access,open,unpin}) {
+      const anchor=React.useRef(null);
+      const [hosts,setHosts]=React.useState(null);
       const ws=useStore(workspaces),ss=useStore(sessions);
       const [expanded,setExpanded]=React.useState(()=>{try{return localStorage.getItem('dsh.shell.pinned.collapsed')!=='true';}catch{return true;}});
       const archived=new Set(ws.archivedSessionIds??[]);
       const ids=[...new Set(ws.pinnedSessionIds??[])].filter(id=>!archived.has(id));
       const rows=ids.map(id=>ss.byId?.[id]).filter(s=>s&&s.origin!=='subagent'&&!s.blank);
+      React.useLayoutEffect(()=>{
+        if(!wide){setHosts(null);return;}
+        const nav=anchor.current?.closest('.wtg9ga_root')?.querySelector('.wtg9ga_panelList');
+        if(!nav){setHosts(null);return;}
+        const start=document.createElement('div'),end=document.createElement('div');
+        start.className='shell-sidebar-new-chat';
+        nav.prepend(start);
+        nav.append(end);
+        setHosts({start,end});
+        return()=>{start.remove();end.remove();};
+      },[wide]);
       if(!wide)return children;
       const loading=ws.phase!=='ready'||ss.phase!=='ready';
-      return h('div',{className:'shell-pinned-wrap'},children,h('details',{className:'shell-pinned',open:expanded,onToggle:event=>{
+      const pinned=h('details',{className:'shell-pinned',open:expanded,onToggle:event=>{
         const next=event.currentTarget.open;setExpanded(next);try{localStorage.setItem('dsh.shell.pinned.collapsed',String(!next));}catch{}
-      }},h('summary',null,h('span',null,'Pinned'),h('svg',{width:12,height:12,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:2,'aria-hidden':true},h('path',{d:'m9 5 7 7-7 7'}))),
-        loading?h('p',{role:'status',className:'shell-pinned-empty'},'Loading pinned chats…'):rows.length?h('ul',{'aria-label':'Pinned chats'},rows.map(session=>h(PinnedRow,{key:session.id,session,active:(session.retainedBy?.mainView??0)>0,unpinAccess:access(session.id),open,unpin}))):h('p',{className:'shell-pinned-empty'},'Pin chats from their menu.')));
+      }},h('summary',null,h('span',null,'Pinned'),h('span',{className:'shell-pinned-chevron','aria-hidden':true},
+        h('svg',{width:12,height:12,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:2},h('path',{d:'m9 5 7 7-7 7'})))),
+        loading?h('p',{role:'status',className:'shell-pinned-empty'},'Loading pinned chats…'):rows.length?h('ul',{'aria-label':'Pinned chats'},rows.map(session=>h(PinnedRow,{key:session.id,session,active:(session.retainedBy?.mainView??0)>0,unpinAccess:access(session.id),open,unpin}))):h('p',{className:'shell-pinned-empty'},'Pin chats from their menu.'));
+      return h('div',{className:'shell-pinned-wrap',ref:anchor,'data-in-navigation':hosts?'':undefined},
+        hosts?createPortal(children,hosts.start):children,
+        hosts?createPortal(pinned,hosts.end):pinned);
     }
     // Original outline artwork, embedded locally: no icon font or network fetch.
     const iconPaths={
@@ -65,13 +83,15 @@ window.__ModuleLoader__.load({
   transition: background-color var(--shell-motion) var(--shell-ease);
 }
 .wtg9ga_root:not(.wtg9ga_collapsed) .wtg9ga_panelRow {
-  min-height: 32px;
+  height: 30px;
+  min-height: 30px;
   border-radius: 10px;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 400;
 }
 .wtg9ga_root:not(.wtg9ga_collapsed) .wtg9ga_newSession {
-  min-height: 36px;
+  height: 30px;
+  min-height: 30px;
   border-radius: 10px;
   border-color: transparent;
   background: transparent;
@@ -489,6 +509,7 @@ html[data-windows-titlebar] .mP3x-q_frame[data-shell-sidebar-width] .mP3x-q_hand
 .wtg9ga_root .GAkraW_searchInput { font-family: inherit; }
 .shell-animated-host { position: relative; }
 .shell-animated-host > :not(.shell-animated-mount) { visibility: hidden; }
+
 .wtg9ga_root .wtg9ga_panelRow .wtg9ga_panelGlyph.shell-animated-host > .shell-animated-mount,
 .shell-animated-host > .shell-animated-mount { visibility: visible; }
 .wtg9ga_root .wtg9ga_panelRow .wtg9ga_panelGlyph.shell-animated-host::before,
@@ -516,13 +537,33 @@ html[data-windows-titlebar] .mP3x-q_frame[data-shell-sidebar-width] .mP3x-q_hand
   height: 11px;
 }
 .shell-pinned-wrap{display:flex;flex-direction:column;width:100%;min-width:0;gap:12px}
+.wtg9ga_newSessionRow:has(.shell-pinned-wrap[data-in-navigation]){display:none}
+.shell-sidebar-new-chat{display:flex;margin-inline:var(--dsh-sidebar-paint-inset,0px)}
+.wtg9ga_root:not(.wtg9ga_collapsed) .shell-sidebar-new-chat .wtg9ga_newSession{
+  width:100%;
+  padding:5px calc(var(--dsh-sidebar-row-padding) - var(--dsh-sidebar-paint-inset));
+  border:0;
+  font-size:13px;
+  line-height:22px;
+}
+.shell-sidebar-new-chat .wtg9ga_newSessionContent{
+  justify-content:flex-start;
+  gap:var(--dsh-sidebar-label-gap);
+}
+.wtg9ga_root:not(.wtg9ga_collapsed) .wtg9ga_panelGlyph,
+.wtg9ga_root:not(.wtg9ga_collapsed) .shell-sidebar-new-chat .shell-inline-icon-host,
+.wtg9ga_root:not(.wtg9ga_collapsed) .shell-sidebar-new-chat .wtg9ga_newSessionContent::before{width:16px;height:16px}
+.wtg9ga_root:not(.wtg9ga_collapsed) .wtg9ga_panelRow .wtg9ga_panelGlyph svg,
+.wtg9ga_root:not(.wtg9ga_collapsed) .shell-sidebar-new-chat .shell-animated-mount svg{width:15px;height:15px}
 .shell-pinned{width:100%;min-width:0;font:14px/1.45 var(--shell-font,system-ui)}
-.shell-pinned summary{display:flex;align-items:center;gap:6px;padding:8px 12px;list-style:none;cursor:pointer;color:var(--dsw-alias-label-secondary);font-size:13px;font-weight:600;border-radius:8px}
+.shell-pinned summary{display:flex;align-items:center;gap:6px;padding:5px 12px;list-style:none;cursor:pointer;color:var(--dsw-alias-label-secondary);font-size:13px;font-weight:600;border-radius:8px}
 .shell-pinned summary::-webkit-details-marker{display:none}.shell-pinned[open] summary svg{transform:rotate(90deg)}
+.shell-pinned-chevron{display:inline-flex;position:relative;width:12px;height:12px}
+.wtg9ga_root :is(.shell-pinned-chevron,.shell-pinned-unpin,.wnFoaW_iconButton,[data-sidebar-toggle],button[aria-label="Settings" i]) .shell-animated-mount svg{width:14px;height:14px}
 .shell-pinned ul{list-style:none;margin:0;padding:0;max-height:min(28vh,216px);overflow-y:auto;overscroll-behavior:contain}
-.shell-pinned-row{display:flex;align-items:center;min-width:0;border-radius:10px;min-height:36px}
+.shell-pinned-row{display:flex;align-items:center;min-width:0;border-radius:10px;min-height:30px}
 .shell-pinned-row:hover,.shell-pinned-row:has([aria-current=page]){background:var(--dsw-alias-interactive-bg-hover)}
-.shell-pinned-open{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:start;padding:8px 12px;border:0;border-radius:10px;background:transparent;color:inherit;font:inherit;cursor:pointer}
+.shell-pinned-open{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:start;padding:5px 12px;border:0;border-radius:10px;background:transparent;color:inherit;font:inherit;cursor:pointer}
 .shell-pinned-unpin{display:grid;place-items:center;flex:none;width:28px;height:28px;margin-inline-end:4px;padding:0;border:0;border-radius:8px;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer}
 .shell-pinned-unpin:disabled{opacity:.5;cursor:wait}.shell-pinned-unpin:hover{background:var(--dsw-alias-interactive-bg-hover)}
 .shell-pinned-empty,.shell-pinned-error{margin:4px 12px 8px;color:var(--dsw-alias-label-secondary);font-size:12px}.shell-pinned-error{color:var(--dsw-alias-state-error-primary)}
@@ -530,16 +571,18 @@ html[data-windows-titlebar] .mP3x-q_frame[data-shell-sidebar-width] .mP3x-q_hand
 @media(prefers-reduced-motion:no-preference){.shell-pinned summary svg{transition:transform 120ms ease-out}}
 .wtg9ga_root .GAkraW_root:not(.GAkraW_rail) .wnFoaW_projectRow,
 .wtg9ga_root .GAkraW_root:not(.GAkraW_rail) .wnFoaW_sessionRow {
-  height: 36px;
-  border-radius: 10px;
+  height: 28px;
+  min-height: 28px;
+  border-radius: 8px;
 }
 .wtg9ga_root .GAkraW_root:not(.GAkraW_rail) .wnFoaW_projectText,
 .wtg9ga_root .GAkraW_root:not(.GAkraW_rail) .wnFoaW_title {
   font-family: inherit;
-  font-size: 12px;
-  line-height: 18px;
+  font-size: 13px;
+  line-height: 20px;
 }
-.wtg9ga_root .GAkraW_root:not(.GAkraW_rail) .GAkraW_groupSection + .GAkraW_groupSection { margin-top: 8px; }
+.wtg9ga_root .GAkraW_root:not(.GAkraW_rail) .GAkraW_groupSection > * + * { margin-top: 1px; }
+.wtg9ga_root .GAkraW_root:not(.GAkraW_rail) .GAkraW_groupSection + .GAkraW_groupSection { margin-top: 4px; }
 .wtg9ga_root .GAkraW_root:not(.GAkraW_rail) .wnFoaW_searchResultRow { border-radius: 10px; }
 @media (pointer: coarse) {
   .wtg9ga_root .GAkraW_searchInput { font-size: 16px; }
@@ -792,10 +835,12 @@ html[data-windows-titlebar] .mP3x-q_frame[data-shell-sidebar-width] .mP3x-q_hand
     }
     function compactSidebarResize() {
       const key='dsh.shell.sidebar.width';
+            const defaultWidth=240;
+                  const minWidth=205;
       const frameSelector='.mP3x-q_frame';
       const handleSelector='.mP3x-q_handle[data-side="sidebar"]';
-      let frame=null, frameObserver=null, active=null, preferred=220;
-      try { const saved=Number(localStorage.getItem(key)); if(saved>=208&&saved<=420)preferred=saved; } catch {}
+      let frame=null, frameObserver=null, active=null, preferred=defaultWidth;
+      try { const stored=Number(localStorage.getItem(key)); const saved=stored===205?NaN:stored; if(saved>=minWidth&&saved<=420)preferred=saved; } catch {}
       const setVariable=(name,value)=>{if(frame?.style.getPropertyValue(name)!==value)frame?.style.setProperty(name,value);};
       const refresh=()=>{
         if(!frame)return;
@@ -838,12 +883,12 @@ html[data-windows-titlebar] .mP3x-q_frame[data-shell-sidebar-width] .mP3x-q_hand
         if(width<=196){
           end(false);
           const toggle=frame?.querySelector('[data-sidebar-toggle]');
-          toggle?.click();preferred=220;
+          toggle?.click();preferred=defaultWidth;
           try{localStorage.removeItem(key);}catch{}
           if(!toggle||frame?.hasAttribute('data-sidebar-collapsed'))refresh();
           return;
         }
-        preferred=Math.max(208,width);refresh();
+        preferred=Math.max(minWidth,width);refresh();
       };
       const up=event=>{if(active&&event.pointerId===active.id){event.stopImmediatePropagation();end();}};
       document.addEventListener('pointerdown',down,true);
@@ -863,6 +908,13 @@ html[data-windows-titlebar] .mP3x-q_frame[data-shell-sidebar-width] .mP3x-q_hand
       const disposeIcons=animatedIcons.mountAnimatedIcons();
       const disposeTrajectory=compactTrajectoryHeader();
       const sidebarResize=compactSidebarResize();
+      const syncRowTitles=()=>{
+        for(const element of document.querySelectorAll('.wtg9ga_root .GAkraW_root .wnFoaW_title')){
+          if(element.scrollWidth>element.clientWidth+1)element.setAttribute('title',element.textContent||'');
+          else element.removeAttribute('title');
+        }
+      };
+      const scheduleRowTitles=()=>requestAnimationFrame(syncRowTitles);
       const renameNewChat=()=>{
         for(const button of document.querySelectorAll('.wtg9ga_root .wtg9ga_newSession')){
           const label=button.querySelector('.wtg9ga_newSessionLabel');
@@ -871,7 +923,9 @@ html[data-windows-titlebar] .mP3x-q_frame[data-shell-sidebar-width] .mP3x-q_hand
         }
       };
       renameNewChat();
-      const labelObserver=new MutationObserver(()=>{renameNewChat();sidebarResize.attach();});
+            syncRowTitles();
+            window.addEventListener('resize',scheduleRowTitles);
+            const labelObserver=new MutationObserver(()=>{renameNewChat();sidebarResize.attach();scheduleRowTitles();});
       labelObserver.observe(document.body,{subtree:true,childList:true});
       // The native hoc slot preserves New chat and owns disposal of our wrapper.
       ctx.inject?.(['slots','sessions','workspaces','uiWorkspace','remoteAccess'],scope=>{
@@ -894,7 +948,7 @@ html[data-windows-titlebar] .mP3x-q_frame[data-shell-sidebar-width] .mP3x-q_hand
           }]:[]
         }),'shell-theme: conversation views menu');
       });
-      ctx.effect(()=>()=>{ labelObserver.disconnect();sidebarResize.dispose();disposeTrajectory();disposeIcons();style.remove(); });
+      ctx.effect(()=>()=>{ labelObserver.disconnect();sidebarResize.dispose();disposeTrajectory();disposeIcons();style.remove();window.removeEventListener('resize',scheduleRowTitles); });
     }};
   },
 });
