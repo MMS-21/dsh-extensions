@@ -55,7 +55,7 @@
     "@openuidev/dashboard-library": "1.1.1",
     "@openuidev/dashboard-library-legacy": "npm:@openuidev/dashboard-library@0.0.1",
     "@openuidev/react-headless": "0.18.12",
-    "@openuidev/react-lang": "1.2.0",
+    "@openuidev/react-lang": "1.3.0",
     "@openuidev/react-ui": "0.20.3",
     "clsx": "^2.1.1",
     "motion": "^14.14.0",
