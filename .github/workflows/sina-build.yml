@@ -1,0 +1,46 @@
+name: Sina build and tests
+
+on:
+  pull_request:
+    paths:
+      - 'packages/sina/**'
+      - '.github/workflows/sina-build.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'packages/sina/**'
+      - '.github/workflows/sina-build.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.14.0'
+      - uses: actions/checkout@v4
+        with:
+          repository: microsoft/data-formulator
+          ref: 8fbe65f3e0111d94d70a0955ce0104dd3bef5ed5
+          path: .sina-upstream
+          persist-credentials: false
+      - name: Install locked Data Formulator dependencies
+        working-directory: .sina-upstream
+        run: npx --yes --package yarn@1.22.22 yarn install --frozen-lockfile --non-interactive
+      - name: Install locked Sina dependencies
+        working-directory: packages/sina
+        run: npm ci --no-audit --no-fund
+      - name: Build Sina
+        working-directory: packages/sina
+        env:
+          SINA_UPSTREAM_SOURCE: ${{ github.workspace }}/.sina-upstream
+        run: npm run build
+      - name: Test Sina
+        working-directory: packages/sina
+        run: npm test
