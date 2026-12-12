@@ -14,9 +14,11 @@ const validVersion = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test
 const within = (root, path) => { const suffix = relative(root, path); return suffix === '' || (!suffix.startsWith('..') && !isAbsolute(suffix)); };
 
 /** Host-only store, rooted by authoritative native workspace metadata. */
-export function createDatasetStore({ workspaceId, workspacePath }) {
+export function createDatasetStore({ workspaceId, workspacePath, ownsLegacyReportSession = () => false }) {
   if (!workspaceId || !isAbsolute(workspacePath)) throw new Error('An absolute native workspace is required.');
   const tableIndexQueues=new Map();
+  const ownsReport = report => report?.format === 1 && !!report.origin?.sessionId &&
+    (report.workspaceId === undefined ? ownsLegacyReportSession(report.origin.sessionId) : report.workspaceId === workspaceId);
   async function directory() {
     const root = await realpath(workspacePath);
     const target = join(root, '.sina', 'datasets');
@@ -324,13 +326,13 @@ export function createDatasetStore({ workspaceId, workspacePath }) {
         if (chart?.dataset?.workspaceId !== workspaceId) throw new Error('Report chart does not belong to this workspace.');
       }
       if (revises !== undefined) {
-        if (typeof revises !== 'string' || !/^report-[a-f0-9]{64}$/.test(revises) || !(await journal.get(revises))?.origin?.sessionId)
+        if (typeof revises !== 'string' || !/^report-[a-f0-9]{64}$/.test(revises) || !ownsReport(await journal.get(revises)))
           throw new Error('The original report was not found in this workspace.');
       }
       const identity = [sessionId, title, content, chartIds];
       if (revises) identity.push(revises);
       const id = 'report-' + createHash('sha256').update(JSON.stringify(identity)).digest('hex');
-      const report = { format: 1, id, title, content, chartIds, ...(revises ? { revises } : {}), origin: { sessionId }, createdAt: Date.now() };
+      const report = { format: 1, id, workspaceId, title, content, chartIds, ...(revises ? { revises } : {}), origin: { sessionId }, createdAt: Date.now() };
       await journal.put(report);
       return { report };
     },
@@ -339,7 +341,7 @@ export function createDatasetStore({ workspaceId, workspacePath }) {
       const reports = [];
       for (const id of (await journal.listIds('report-')).slice(0, 100)) {
         const report = await journal.get(id);
-        if (report?.format === 1 && report.origin?.sessionId) reports.push({ id, title: report.title, createdAt: report.createdAt, chartIds: report.chartIds });
+        if (ownsReport(report)) reports.push({ id, title: report.title, createdAt: report.createdAt, chartIds: report.chartIds });
       }
       return reports;
     },
@@ -347,7 +349,7 @@ export function createDatasetStore({ workspaceId, workspacePath }) {
       if (typeof id !== 'string' || !/^report-[a-f0-9]{64}$/.test(id)) throw new Error('Invalid report identity.');
       const journal = createOperationJournal(await directory(), workspaceId);
       const report = await journal.get(id);
-      if (report?.format !== 1 || !report.origin?.sessionId) throw new Error('Report was not found.');
+      if (!ownsReport(report)) throw new Error('Report was not found in this workspace.');
       const edit = await journal.get('rich-' + id);
       return typeof edit?.content === 'string' ? { ...report, content: edit.content, contentFormat: 'html' } : report;
     },

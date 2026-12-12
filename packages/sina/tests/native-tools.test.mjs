@@ -477,6 +477,38 @@ test('reusable workflows persist across sessions and stay workspace scoped', asy
   await assert.rejects(outside.readWorkflow(saved.id), /not found/);
 });
 
+test('saved findings and chart values are available by exact ID only within the active workspace', async t => {
+  const f = await fixture(t);
+  const data = await f.tools.sina_import_dataset.execute({ sourcePath: 'source.json', name: 'Revenue' }, f.exec);
+  const {artifact} = await f.tools.sina_visualize.execute({ version: data.version, kind: 'bar', x: 'region', y: 'revenue', title: 'Revenue' }, f.exec);
+  const {report} = await f.tools.sina_write_report.execute({ title: 'Findings', content: 'North recorded 10 and 20.', chartIds: [artifact.id] }, f.exec);
+  const registry = { list: () => [
+    { id: 'workspace-1', path: f.workspacePath, sessionIds: ['session-1', 'review'] },
+    { id: 'workspace-2', path: f.workspacePath, sessionIds: ['outside'] },
+  ] };
+  const tools = Object.fromEntries(analyticsTools(registry).map(tool => [tool.name, tool]));
+  const exec = id => ({ agent: { session: { id } } });
+  const findings = await tools.sina_read_report.execute({ id: report.id }, exec('review'));
+  assert.equal(findings.content, 'North recorded 10 and 20.');
+  assert.equal(findings.origin.sessionId, 'session-1');
+  assert.deepEqual(findings.chartIds, [artifact.id]);
+  const chart = await tools.sina_read_chart.execute({ id: findings.chartIds[0] }, exec('review'));
+  assert.equal(chart.artifact.dataset.version, data.version);
+  assert.deepEqual(chart.preview.rows, [['North', 10], ['South', 4], ['North', 20]]);
+  await assert.rejects(tools.sina_read_report.execute({ id: report.id }, exec('outside')), /not found/i);
+  await assert.rejects(tools.sina_read_chart.execute({ id: artifact.id }, exec('outside')), /not found/i);
+  assert.deepEqual(await tools.sina_list_reports.execute({}, exec('outside')), []);
+  await assert.rejects(tools.sina_revise_report.execute({ id: report.id, content: 'Outside edit' }, exec('outside')), /not found/i);
+
+  // Simulate a report saved before workspace ownership was persisted.
+  const journal = await createDatasetStore({ workspaceId: 'workspace-1', workspacePath: f.workspacePath }).journal();
+  const legacy = { ...report, id: `report-${'a'.repeat(64)}` };
+  delete legacy.workspaceId;
+  await journal.put(legacy);
+  assert.equal((await tools.sina_read_report.execute({ id: legacy.id }, exec('review'))).content, report.content);
+  await assert.rejects(tools.sina_read_report.execute({ id: legacy.id }, exec('outside')), /not found/i);
+});
+
 test('report revision creates a separate artifact with a link to the original', async t => {
   const f = await fixture(t);
   const original = await f.tools.sina_write_report.execute({ title: 'Quarterly revenue', content: 'First draft.' }, f.exec);

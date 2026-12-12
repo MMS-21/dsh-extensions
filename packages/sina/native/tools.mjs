@@ -19,7 +19,11 @@ export function analyticsTools(workspaceRegistry, sessionTools, askNative) {
     if (matches.length !== 1) throw new Error('The session must belong to exactly one native workspace.');
     return matches[0];
   }
-  const store = exec => { const item = workspace(exec); return createDatasetStore({ workspaceId: item.id, workspacePath: item.path }); };
+  const store = exec => { const item = workspace(exec); return createDatasetStore({ workspaceId: item.id, workspacePath: item.path,
+    ownsLegacyReportSession: id => {
+      const owners = workspaceRegistry.list().filter(row => row.sessionIds.includes(id));
+      return owners.length === 1 && owners[0].id === item.id;
+    } }); };
   const output = { schema: { type: 'object' }, render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }] };
   const listOutput = { ...output, schema: { type: 'array', items: { type: 'object', additionalProperties: true } } };
   const version = { type: 'string', pattern: '^[a-f0-9]{64}$', description: 'Exact dataset version returned by import or aggregation.' };
@@ -212,7 +216,7 @@ export function analyticsTools(workspaceRegistry, sessionTools, askNative) {
     { name: 'sina_list_charts', description: 'List chart artifacts already saved in the active DSH workspace, with bounded data previews.',
       parameters: { type: 'object', additionalProperties: false, properties: {} },
       output: listOutput, execute: (_args, exec) => store(exec).charts() },
-    { name: 'sina_read_chart', description: 'Read one saved Sina chart specification and a bounded data preview by exact chart ID.',
+    { name: 'sina_read_chart', description: 'Read a saved workspace chart specification and up to 50 source rows by exact chart ID. Cite the chart ID and artifact.dataset.version. Preview rows are not necessarily plotted values or complete data; inspect or aggregate the exact dataset version before claiming totals.',
       parameters: { type: 'object', additionalProperties: false, required: ['id'], properties: { id: { type: 'string' } } },
       output, execute: ({ id }, exec) => store(exec).readChart(id) },
     { name: 'sina_link_result', description: 'Link an existing workspace result to the current timeline. Use the exact chart, report, app, or dataset version returned by a delegated investigation. This does not copy or modify the artifact.',
