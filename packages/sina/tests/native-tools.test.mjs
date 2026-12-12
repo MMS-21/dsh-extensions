@@ -495,6 +495,15 @@ test('saved findings and chart values are available by exact ID only within the 
   const chart = await tools.sina_read_chart.execute({ id: findings.chartIds[0] }, exec('review'));
   assert.equal(chart.artifact.dataset.version, data.version);
   assert.deepEqual(chart.preview.rows, [['North', 10], ['South', 4], ['North', 20]]);
+  const {readArtifactEvidence}=await import('../native/artifact-evidence.mjs');
+  const args={destination:'review',source:'session-1',ids:[report.id,artifact.id]};
+  const [reportEvidence,chartEvidence]=await readArtifactEvidence(registry,args);
+  assert.equal(reportEvidence.text,findings.content);
+  assert.equal(chartEvidence.datasetVersion,data.version);
+  assert.deepEqual(chartEvidence.rows,chart.preview.rows);
+  await assert.rejects(readArtifactEvidence(registry,{...args,destination:'outside'}),/not available/);
+  await assert.rejects(readArtifactEvidence(registry,{...args,source:'review'}),/not available/);
+  await assert.rejects(readArtifactEvidence(registry,args,AbortSignal.abort()));
   await assert.rejects(tools.sina_read_report.execute({ id: report.id }, exec('outside')), /not found/i);
   await assert.rejects(tools.sina_read_chart.execute({ id: artifact.id }, exec('outside')), /not found/i);
   assert.deepEqual(await tools.sina_list_reports.execute({}, exec('outside')), []);

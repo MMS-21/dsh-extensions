@@ -292,7 +292,14 @@ window.__ModuleLoader__.load({id:'@local/dsh-sina',factory(require){
      const sources=JSON.parse(text.slice(offset+marker.length));
      if(!Array.isArray(sources)||!sources.length||sources.length>4||!sources.every(source=>
       source&&typeof source.sessionId==='string'&&source.sessionId.length>0&&source.sessionId.length<=256&&
-      Array.isArray(source.messages)&&source.messages.length>0&&source.messages.length<=20&&source.messages.every(message=>
+      Array.isArray(source.messages)&&source.messages.length<=20&&
+      (source.messages.length>0||source.artifacts?.length>0)&&
+      (source.artifacts===undefined||(Array.isArray(source.artifacts)&&source.artifacts.length<=4&&source.artifacts.every(artifact=>
+       artifact&&typeof artifact.id==='string'&&typeof artifact.title==='string'&&
+       (artifact.kind==='report'?typeof artifact.text==='string':artifact.kind==='chart'&&
+        Array.isArray(artifact.columns)&&artifact.columns.length<=8&&artifact.columns.every(name=>typeof name==='string')&&
+        Array.isArray(artifact.rows)&&artifact.rows.length<=12&&artifact.rows.every(row=>Array.isArray(row)&&row.length===artifact.columns.length&&
+         row.every(cell=>cell===null||['number','string','boolean'].includes(typeof cell)))))))&&source.messages.every(message=>
        message&&Number.isSafeInteger(message.seq)&&message.seq>=0&&['User','Assistant'].includes(message.role)&&typeof message.text==='string')))continue;
      return {question:text.slice(0,offset),sources};
     }catch{/* Incomplete or ordinary text remains visible verbatim. */}
@@ -322,8 +329,17 @@ window.__ModuleLoader__.load({id:'@local/dsh-sina',factory(require){
      ...shared.sources.map((source,index)=>h('section',{key:index},
       h('h4',null,`Source chat ${index+1}`),h('small',null,source.sessionId),
       ...source.messages.map((nested,j)=>h('div',{key:j,className:'excerpt-quote'},
-       h('div',{className:'excerpt-byline'},`${nested.role==='User'?'You':'Sina'} · Event ${nested.seq}`),...excerptBody(nested.text)))))),
+       h('div',{className:'excerpt-byline'},`${nested.role==='User'?'You':'Sina'} · Event ${nested.seq}`),...excerptBody(nested.text))),...(source.artifacts??[]).map(renderArtifactEvidence)))),
     h('details',{className:'excerpt-disclosure'},h('summary',null,'View exact excerpt'),h('pre',null,message.text)));
+  }
+  function renderArtifactEvidence(artifact){
+   const data=artifact.kind==='report'?h('pre',null,artifact.text):h('div',{style:{overflowX:'auto'}},h('table',null,
+    h('thead',null,h('tr',null,...artifact.columns.map(column=>h('th',{key:column,scope:'col'},column)))),
+    h('tbody',null,...artifact.rows.map((row,index)=>h('tr',{key:index},...row.map((cell,i)=>h('td',{key:i},cell==null?'—':String(cell))))))));
+   return h('details',{key:artifact.id,open:true,className:'excerpt-disclosure'},
+    h('summary',null,`${artifact.kind==='chart'?'Chart':'Report'} · ${artifact.title}`),
+    h('small',null,artifact.id,artifact.datasetVersion?` · Version ${artifact.datasetVersion}`:''),
+    artifact.partial&&h('p',null,'Partial preview — do not infer totals or rates from this excerpt.'),data);
   }
   function matchesContextSearch(message,query){
    const terms=query.trim().toLowerCase().split(/\s+/);
@@ -375,7 +391,7 @@ window.__ModuleLoader__.load({id:'@local/dsh-sina',factory(require){
      !snapshot.archivedSessionIds?.includes(id)&&sessions[id]?.projectionValues?.agentPreset==='sina-analytics';
    });
   }
-  async function readContext(ctx,workspace,destination,ids,signal,excerpt,{earlier=false,synthesis=false}={}){
+  async function readContext(ctx,workspace,destination,ids,signal,excerpt,{earlier=false,synthesis=false,loadArtifacts}={}){
    const check=()=>{
     signal.throwIfAborted();
     if(!ids.length||ids.length>4||new Set(ids).size!==ids.length||!ids.every(id=>eligibleContext(ctx,workspace,destination,id,synthesis)))
@@ -392,8 +408,10 @@ window.__ModuleLoader__.load({id:'@local/dsh-sina',factory(require){
      const event=row?.event??row;
      return event&&!row.hidden&&!row.private&&!event.hidden&&!event.private&&!event.data?.hidden&&!event.data?.private;
     }),earlier?20:12);
-    if(!messages.length)throw new Error('No visible text found in a selected chat.');
-    pack.push({sessionId,messages});
+    const artifacts=loadArtifacts?await loadArtifacts(sessionId):[];
+    timeout.throwIfAborted();check();
+    if(!messages.length&&!artifacts.length)throw new Error('No visible text or selected saved artifacts found in a selected chat.');
+    pack.push({sessionId,messages,...(artifacts.length?{artifacts}:{})});
    }
    return JSON.stringify(pack,null,2);
   }
@@ -480,6 +498,7 @@ window.__ModuleLoader__.load({id:'@local/dsh-sina',factory(require){
    const [search,setSearch]=React.useState('');
    const [earlier,setEarlier]=React.useState(false),[excluded,setExcluded]=React.useState([]);
    const [messageSearch,setMessageSearch]=React.useState('');
+   const [artifactInput,setArtifactInput]=React.useState({});
    const titleId=React.useId(), focusId=React.useId();
    const dismiss=()=>{setForm(null);setPreview(null);setError('');};
    const current=!!form?.current;
@@ -492,7 +511,7 @@ window.__ModuleLoader__.load({id:'@local/dsh-sina',factory(require){
     const sessions=ctx.sessions.list.getSnapshot().byId||{};
     const options=owner.sessionIds.filter(id=>eligibleContext(ctx,owner.workspaceId,sessionId,id,!current))
      .map((id,index)=>({id,title:sessions[id]?.projectionValues?.title||sessions[id]?.title||id,label:'Entry '+String(index+1).padStart(2,'0')}));
-    setError('');setSearch('');setMessageSearch('');setQuestion('');setEarlier(false);setExcluded([]);setSelected(current?[]:options.some(item=>item.id===sessionId)?[sessionId]:[]);setPreview(null);setForm({workspace:owner.workspaceId,options,current});
+    setError('');setSearch('');setMessageSearch('');setArtifactInput({});setQuestion('');setEarlier(false);setExcluded([]);setSelected(current?[]:options.some(item=>item.id===sessionId)?[sessionId]:[]);setPreview(null);setForm({workspace:owner.workspaceId,options,current});
    };
    React.useEffect(()=>{
     synthesisOpeners.set(sessionId,open);
@@ -505,15 +524,19 @@ window.__ModuleLoader__.load({id:'@local/dsh-sina',factory(require){
     node.showModal();
     return()=>node.close();
    },[dialogOpen]);
-   const evidenceFor=(review,omit)=>JSON.stringify(JSON.parse(review).map(({sessionId,messages})=>({
-    sessionId,messages:messages.filter(message=>!omit.includes(`${sessionId}:${message.seq}`)),
-   })).filter(source=>source.messages.length),null,2);
+   const evidenceFor=(review,omit)=>JSON.stringify(JSON.parse(review).map(source=>({
+    ...source,messages:source.messages.filter(message=>!omit.includes(`${source.sessionId}:${message.seq}`)),
+   })).filter(source=>source.messages.length||source.artifacts?.length),null,2);
    async function run(submit,expanded=earlier){
     if(pending.current)return;
     pending.current=true;setBusy(true);setError('');
     let child;
     try{
-     const review=await readContext(ctx,form.workspace,sessionId,selected,lifetime.current.signal,synthesisExcerpt,{earlier:expanded,synthesis:!current});
+     const review=await readContext(ctx,form.workspace,sessionId,selected,lifetime.current.signal,synthesisExcerpt,{earlier:expanded,synthesis:!current,loadArtifacts:async source=>{
+      const ids=(artifactInput[source]||'').trim().split(/[\s,]+/).filter(Boolean);
+      if(!ids.length)return [];
+      return unwrap(await ctx.connection.rpc.call('/api','sina-native/artifactEvidence',{args:{destination:sessionId,source,ids}}));
+     }});
      if(!submit||review!==preview){
       setPreview(review);
       setExcluded(JSON.parse(review).flatMap(({sessionId,messages})=>messages.slice(0,-3).map(message=>`${sessionId}:${message.seq}`)));
@@ -522,7 +545,7 @@ window.__ModuleLoader__.load({id:'@local/dsh-sina',factory(require){
      }
      const evidence=evidenceFor(review,excluded);
      if(JSON.parse(evidence).length!==selected.length||evidence.length>24000)
-      {setError('Select at least one excerpt per chat and keep the shared context under 24,000 characters.');return;}
+      {setError('Select evidence for every chat and keep the shared context under 24,000 characters.');return;}
      if(question.length>2000)throw new Error('Enter a synthesis question of up to 2,000 characters.');
      if(current){
       const text=(question.trim()||'Summarize the relevant context for this analysis.')+'\n\n'+contextInstructions[0]+'\n\n'+evidence;
@@ -593,6 +616,10 @@ window.__ModuleLoader__.load({id:'@local/dsh-sina',factory(require){
        h('input',{type:'search',className:'search','aria-label':'Search message content',placeholder:'Search message content…',value:messageSearch,onChange:event=>setMessageSearch(event.target.value)}),
        h('p',{className:'help','aria-live':'polite'},`${checkedCount} checked (including excerpts outside the search results). Searching does not change what will be sent.`),
        button('Clear checked excerpts',()=>setExcluded(snippets.flatMap(source=>source.messages.map(message=>`${source.sessionId}:${message.seq}`))),busy||!checkedCount),
+       ...snippets.filter(source=>source.artifacts?.length).map(({sessionId,artifacts})=>h('section',{key:sessionId,className:'excerpt-bubble'},
+        h('h3',null,`Saved evidence · ${form.options.find(item=>item.id===sessionId)?.title||sessionId}`),
+        h('p',null,'These artifacts will be shared. Go Back to edit the IDs.'),
+        ...artifacts.map(renderArtifactEvidence))),
        !matches.length&&h('p',null,earlier?'No matching excerpts in the loaded history.':'No matching excerpts. Try choosing from earlier messages.'),
        ...matches.map(({sessionId,messages})=>{
        const option=form.options.find(item=>item.id===sessionId);
@@ -611,6 +638,11 @@ window.__ModuleLoader__.load({id:'@local/dsh-sina',factory(require){
      h('aside',null,h('h2',null,'Selected chats'),
       h('div',{className:'selection'},chosen.length?chosen.map(option=>h('div',{key:option.id,className:'selection-row'},
        h('span',null,option.title,h('small',null,option.label)),!preview&&h('button',{type:'button',className:'remove',disabled:busy,'aria-label':'Remove '+option.label,onClick:()=>toggle(option.id)},'×'))):h('p',null,'No chats selected.')),
+      !preview&&chosen.length>0&&h('section',null,h('h2',null,'Saved evidence (optional)'),
+       h('p',{className:'help'},'Paste exact chart or report IDs from each source chat, separated by spaces or commas. Dashboard links are not data.'),
+       ...chosen.map(option=>h('label',{key:option.id,style:{display:'block'}},option.title,
+        h('input',{type:'text',className:'search',maxLength:320,disabled:busy,value:artifactInput[option.id]||'',
+         onChange:event=>{const value=event.target.value;setArtifactInput(previous=>({...previous,[option.id]:value}));}})))),
       h('h2',null,h('label',{htmlFor:focusId},(current?'Question':'Synthesis focus')),h('small',null,'Optional')),
       h('textarea',{id:focusId,placeholder:'What should Sina compare, reconcile, or summarize across these chats?',maxLength:2000,
        disabled:busy,value:question,onChange:event=>setQuestion(event.target.value)}),
