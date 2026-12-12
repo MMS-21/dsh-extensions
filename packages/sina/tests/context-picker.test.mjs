@@ -4,8 +4,15 @@ import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
 
 const script=await readFile(new URL('../native/approved-client-source.js',import.meta.url),'utf8');
-const helpers=script.slice(script.indexOf('  function synthesisExcerpt('),script.indexOf('  function SynthesisHeaderButton('));
+const helpers=script.slice(script.indexOf('  function matchesContextSearch('),script.indexOf('  function SynthesisHeaderButton('));
 const read=vm.runInNewContext(helpers+`\n(ctx,ids,signal,options)=>readContext(ctx,'w','here',ids,signal,synthesisExcerpt,options)`,{AbortSignal});
+const matches=vm.runInNewContext(helpers+'\nmatchesContextSearch');
+test('message search matches content by all words, case-insensitively',()=>{
+ const message={text:'Churn rate by annual contract'};
+ assert.equal(matches(message,' CONTRACT   churn '),true);
+ assert.equal(matches(message,'churn revenue'),false);
+ assert.equal(matches(message,'   '),true);
+});
 function fixture(){
  const state={items:[{workspaceId:'w',sessionIds:['here','there']}],archivedSessionIds:[]};
  const sina={projectionValues:{agentPreset:'sina-analytics'}};

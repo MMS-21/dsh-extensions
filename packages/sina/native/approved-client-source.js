@@ -279,6 +279,11 @@ window.__ModuleLoader__.load({id:'@local/dsh-sina',factory(require){
     seat.style.removeProperty('--sina-seat-width');
    };
   }
+  function matchesContextSearch(message,query){
+   const terms=query.trim().toLowerCase().split(/\s+/);
+   const text=message.text.toLowerCase();
+   return terms.every(term=>text.includes(term));
+  }
   function synthesisExcerpt(entries,limit=3){
    const messages=new Map();
    for(const entry of entries.slice(-300)){
@@ -416,6 +421,7 @@ window.__ModuleLoader__.load({id:'@local/dsh-sina',factory(require){
    const pending=React.useRef(false), dialog=React.useRef(null);
    const [search,setSearch]=React.useState('');
    const [earlier,setEarlier]=React.useState(false),[excluded,setExcluded]=React.useState([]);
+   const [messageSearch,setMessageSearch]=React.useState('');
    const titleId=React.useId(), focusId=React.useId();
    const dismiss=()=>{setForm(null);setPreview(null);setError('');};
    const current=!!form?.current;
@@ -427,7 +433,7 @@ window.__ModuleLoader__.load({id:'@local/dsh-sina',factory(require){
     if(!owner){setError('This Sina chat has no DSH workspace.');return;}
     const options=owner.sessionIds.filter(id=>eligibleContext(ctx,owner.workspaceId,sessionId,id,!current))
      .map((id,index)=>({id,title:sessions[id]?.projectionValues?.title||sessions[id]?.title||id,label:'Entry '+String(index+1).padStart(2,'0')}));
-    setError('');setSearch('');setQuestion('');setEarlier(false);setExcluded([]);setSelected(current?[]:options.some(item=>item.id===sessionId)?[sessionId]:[]);setPreview(null);setForm({workspace:owner.workspaceId,options,current});
+    setError('');setSearch('');setMessageSearch('');setQuestion('');setEarlier(false);setExcluded([]);setSelected(current?[]:options.some(item=>item.id===sessionId)?[sessionId]:[]);setPreview(null);setForm({workspace:owner.workspaceId,options,current});
    };
    React.useEffect(()=>{
     synthesisOpeners.set(sessionId,open);
@@ -490,6 +496,8 @@ window.__ModuleLoader__.load({id:'@local/dsh-sina',factory(require){
    const chosen=selected.map(id=>form.options.find(option=>option.id===id)).filter(Boolean);
    const filtered=form.options.filter(option=>(option.title+' '+option.label).toLowerCase().includes(search.trim().toLowerCase()));
    const snippets=preview?JSON.parse(preview):[];
+   const matches=snippets.map(source=>({...source,messages:source.messages.filter(message=>matchesContextSearch(message,messageSearch))})).filter(source=>source.messages.length);
+   const checkedCount=snippets.reduce((count,source)=>count+source.messages.filter(message=>!excluded.includes(`${source.sessionId}:${message.seq}`)).length,0);
    const reviewEarlier=()=>{setEarlier(true);void run(false,true);};
    const toggle=id=>{
     setPreview(null);setError('');
@@ -522,7 +530,12 @@ window.__ModuleLoader__.load({id:'@local/dsh-sina',factory(require){
      h('section',{className:'left'},
       h('div',{className:'section-head'},h('h2',null,preview?'Review source excerpts':'Source chats'),h('span',{className:'count','aria-live':'polite'},selected.length+' / 4 selected')),
       h('p',{className:'help'},preview?(current?'Only the excerpts below and your question will be shared, with source session and event IDs.':'Check which context will be carried into the new chat.'):(current?'Choose one to four other Sina chats. Review individual messages before sharing.':'Choose two to four chats from this workspace.')),
-      preview?snippets.map(({sessionId,messages})=>{
+      preview?h(React.Fragment,null,
+       h('input',{type:'search',className:'search','aria-label':'Search message content',placeholder:'Search message content…',value:messageSearch,onChange:event=>setMessageSearch(event.target.value)}),
+       h('p',{className:'help','aria-live':'polite'},`${checkedCount} checked (including excerpts outside the search results). Searching does not change what will be sent.`),
+       button('Clear checked excerpts',()=>setExcluded(snippets.flatMap(source=>source.messages.map(message=>`${source.sessionId}:${message.seq}`))),busy||!checkedCount),
+       !matches.length&&h('p',null,earlier?'No matching excerpts in the loaded history.':'No matching excerpts. Try choosing from earlier messages.'),
+       ...matches.map(({sessionId,messages})=>{
        const option=form.options.find(item=>item.id===sessionId);
        return h('details',{key:sessionId,open:true},h('summary',null,option?.title,' · ',option?.label,current?' · '+sessionId:null),
         ...messages.map(message=>{
@@ -531,7 +544,7 @@ window.__ModuleLoader__.load({id:'@local/dsh-sina',factory(require){
           checked:!excluded.includes(key),onChange:()=>setExcluded(items=>items.includes(key)?items.filter(id=>id!==key):[...items,key])}),
           h('strong',null,message.role+' · Event '+message.seq),message.text);
         }));
-      }):h(React.Fragment,null,
+      })):h(React.Fragment,null,
        h('input',{type:'search',className:'search','aria-label':'Search chats',placeholder:'Search chats…',value:search,onChange:event=>setSearch(event.target.value)}),
        h('div',{className:'chats'},...filtered.map(option=>h('label',{key:option.id,className:selected.includes(option.id)?'chat selected':'chat'},
         h('input',{type:'checkbox',checked:selected.includes(option.id),disabled:busy||(!selected.includes(option.id)&&selected.length>=4),onChange:()=>toggle(option.id)}),
