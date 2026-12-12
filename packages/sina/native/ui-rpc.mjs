@@ -12,7 +12,11 @@ export function registerUiRpc(ctx,{authorizeThreadCommand}={}) {
   function services(workspace){
     const key=JSON.stringify([workspace.id,workspace.path]);
     if(!workspaceStores.has(key))workspaceStores.set(key,(async()=>{
-      const store=createDatasetStore({workspaceId:workspace.id,workspacePath:workspace.path});
+      const store=createDatasetStore({workspaceId:workspace.id,workspacePath:workspace.path,
+        ownsLegacyReportSession:id=>{
+          const owners=ctx.workspaceRegistry.list().filter(row=>row.sessionIds.includes(id));
+          return owners.length===1&&owners[0].id===workspace.id;
+        }});
       const journal=await store.journal();
       const threadStore=await openThreadStore({root:await store.journalRoot(),workspaceId:workspace.id,
         getAuthorizedSessionIds:async()=>workspace.sessionIds});
