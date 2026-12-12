@@ -1,0 +1,46 @@
+name: Evidence PR maintainer
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
+  schedule:
+    - cron: '17,47 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+  pull-requests: read
+  actions: read
+  checks: read
+  statuses: read
+concurrency:
+  group: evidence-maintainer-${{ github.repository }}
+  cancel-in-progress: false
+jobs:
+  maintain:
+    if: github.event_name != 'workflow_dispatch' || github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - name: Validate trusted policy implementation
+        run: python3 -m unittest discover -s automation/pr-maintainer -p 'test_*.py'
+      - name: Scan PRs from trusted base code only
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MAINTAINER_MODE: ${{ vars.MAINTAINER_MODE || 'audit' }}
+          AI_PROVIDER: ${{ vars.MAINTAINER_AI_PROVIDER }}
+          AI_MODEL: ${{ vars.MAINTAINER_AI_MODEL }}
+          AI_BASE_URL: ${{ vars.MAINTAINER_AI_BASE_URL }}
+          AI_API_KEY: ${{ secrets.MAINTAINER_AI_API_KEY }}
+          MAINTAINER_WRITE_TOKEN: ${{ secrets.MAINTAINER_WRITE_TOKEN }}
+        run: python3 automation/pr-maintainer/maintainer.py
+      - name: Preserve decision evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: maintainer-report
+          path: maintainer-report.json
+          if-no-files-found: warn
+          retention-days: 14
