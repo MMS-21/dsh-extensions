@@ -1280,6 +1280,7 @@ let SingleThreadGroupView: FC<{
         }
     }
 
+    const historyControls = new Set<() => Promise<void>>();
     const pushUserMessage = (turn: TextTurn, highlighted: boolean) => {
         const content = turn.workflowMessage?.kind === 'steering' ? `(steering) ${turn.prompt}` : turn.prompt!;
         const entry: InteractionEntry = { from: 'user', to: 'data-agent', role: 'prompt', content,
@@ -1330,12 +1331,14 @@ let SingleThreadGroupView: FC<{
                 Earlier history is incomplete or unverified{warning.atSeq !== undefined ? ` at event ${warning.atSeq}` : ''}{' '}
             </span>)}
         </Box> : null;
-        const historyControl = threadMetadata?.loadOlder && <Tooltip title="Show older messages">
+        const loadOlder = threadMetadata?.loadOlder;
+        const historyControl = loadOlder && !historyControls.has(loadOlder) && <Tooltip title="Show older messages">
             <IconButton size="small" aria-label="Show older messages" data-load-older-history
-                onClick={() => void threadMetadata.loadOlder?.()} sx={{ p: 0.25 }}>
+                onClick={() => void loadOlder()} sx={{ p: 0.25 }}>
                 <KeyboardDoubleArrowUpIcon sx={{ fontSize: 16 }} />
             </IconButton>
         </Tooltip>;
+        if (historyControl && loadOlder) historyControls.add(loadOlder);
         const card = historyControl || (selected && (source || boundaryDetails))
             ? <Box>{historyControl}{messageCard}{selected && source && nativeBranchSourceDetails(source)}{boundaryDetails}</Box>
             : messageCard;

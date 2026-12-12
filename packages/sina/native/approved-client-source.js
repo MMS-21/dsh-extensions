@@ -382,6 +382,21 @@ window.__ModuleLoader__.load({id:'@local/dsh-sina',factory(require){
     onClick:()=>workflowOpeners.get(sessionId)?.(),
     style:{padding:'4px 8px',border:0,borderRadius:7,background:'transparent',color:'inherit',cursor:'pointer'}},'Saved workflows');
   }
+  function windowSinaHistory(entries,allowance,pages){
+   const sequence=record=>record.event?.seq??record.seq;
+   const ordered=entries.filter(record=>Number.isSafeInteger(sequence(record))).sort((a,b)=>sequence(a)-sequence(b));
+   const warnings=[];
+   if(ordered.length>allowance*pages)warnings.push('EVENT_HISTORY_CAP');
+   let start=Math.max(0,ordered.length-allowance*pages),prompts=0,turns=0;
+   // Expand backward from the latest event; never replace the current page.
+   for(let index=ordered.length-1;index>=start;index--){
+    const event=ordered[index].event||ordered[index];
+    if(event.type==='turn/start')turns++;
+    if(event.type==='user/message'&&(event.data?.source?.kind==='user'||(!event.data?.source&&event.data?.role==='user')))prompts++;
+    if(Math.max(prompts,turns)>20*pages){start=index+1;warnings.push('TURN_HISTORY_CAP');break;}
+   }
+   return {start,records:ordered.slice(start),warnings};
+  }
   function eligibleContext(ctx,workspace,destination,source,allowCurrent=false){
    const snapshot=ctx.workspaces.list.getSnapshot();
    const sessions=ctx.sessions.list.getSnapshot().byId||{};
@@ -905,24 +920,10 @@ window.__ModuleLoader__.load({id:'@local/dsh-sina',factory(require){
       const allowance=Math.max(0,Math.min(rowIndex===0?200:backgroundAllowance,600-totalEvents()));
       let loadingOlder=false, historyPages=1;
       const update=()=>{
-       const sequence=record=>record.event?.seq??record.seq;
-       const records=eventSource.getSnapshot().entries.filter(record=>Number.isSafeInteger(sequence(record))).sort((a,b)=>sequence(a)-sequence(b));
-       if(records.length>allowance)warn({code:'EVENT_HISTORY_CAP',sessionId:row.sessionId});
-       const end=records.length;
-       let start=Math.max(0,end-allowance*historyPages),prompts=0,turns=0;
-       // Bound both lifecycle turns and prompt-only histories, including records without a turn ID.
-       for(let index=end-1;index>=start;index--){
-        const event=records[index].event||records[index];
-        if(event.type==='turn/start')turns++;
-        if(event.type==='user/message'&&(event.data?.source?.kind==='user'||(!event.data?.source&&event.data?.role==='user')))prompts++;
-        if(Math.max(prompts,turns)>20*historyPages){
-         start=index+1;
-         warn({code:'TURN_HISTORY_CAP',sessionId:row.sessionId});
-         break;
-        }
-       }
-       snapshots.set(row.sessionId,allowance?records.slice(start,end):[]);
-       const hasOlder=start>0||session.getSnapshot().hasMore;
+       const {start,records,warnings}=windowSinaHistory(eventSource.getSnapshot().entries,allowance,historyPages);
+       for(const code of warnings)warn({code,sessionId:row.sessionId});
+       snapshots.set(row.sessionId,records);
+       const hasOlder=allowance>0&&(start>0||session.getSnapshot().hasMore);
        row.loadOlder=hasOlder?async()=>{
         if(loadingOlder||abort.signal.aborted||!allowance)return;
         loadingOlder=true;

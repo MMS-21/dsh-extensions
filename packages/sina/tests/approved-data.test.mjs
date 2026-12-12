@@ -37,7 +37,7 @@ test('approved chat carries per-view revisions through autosave and chart-edit r
  assert.match(client,/rpc\('resolveAnalysis',\{sessionId:source\.sessionId\}\)/);
  assert.match(client,/This native session has no resolved Sina analysis/);
  assert.match(client,/resolved\.canonical/);
- assert.match(client,/const hasOlder=start>0\|\|session\.getSnapshot\(\)\.hasMore/);
+ assert.match(client,/const hasOlder=allowance>0&&\(start>0\|\|session\.getSnapshot\(\)\.hasMore\)/);
  assert.match(client,/historyPages\+\+/);
  assert.match(client,/if\(start===0&&!session\.getSnapshot\(\)\.hasMore\)return/);
 });
