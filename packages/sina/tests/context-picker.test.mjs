@@ -4,8 +4,15 @@ import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
 
 const script=await readFile(new URL('../native/approved-client-source.js',import.meta.url),'utf8');
-const helpers=script.slice(script.indexOf('  function synthesisExcerpt('),script.indexOf('  function SynthesisHeaderButton('));
-const read=vm.runInNewContext(helpers+`\n(ctx,ids,signal)=>readContext(ctx,'w','here',ids,signal,synthesisExcerpt)`,{AbortSignal});
+const helpers=script.slice(script.indexOf('  function matchesContextSearch('),script.indexOf('  function SynthesisHeaderButton('));
+const read=vm.runInNewContext(helpers+`\n(ctx,ids,signal,options)=>readContext(ctx,'w','here',ids,signal,synthesisExcerpt,options)`,{AbortSignal});
+const matches=vm.runInNewContext(helpers+'\nmatchesContextSearch');
+test('message search matches content by all words, case-insensitively',()=>{
+ const message={text:'Churn rate by annual contract'};
+ assert.equal(matches(message,' CONTRACT   churn '),true);
+ assert.equal(matches(message,'churn revenue'),false);
+ assert.equal(matches(message,'   '),true);
+});
 function fixture(){
  const state={items:[{workspaceId:'w',sessionIds:['here','there']}],archivedSessionIds:[]};
  const sina={projectionValues:{agentPreset:'sina-analytics'}};
@@ -20,7 +27,7 @@ test('review reads bounded native events and includes only attributed recent pub
   return {ok:true,value:{records:[1,2,3,4].map(answer).concat([{...answer(5),hidden:true},{...answer(6),type:'system/message'}])}};
  };
  const pack=JSON.parse(await read(ctx,['there'],new AbortController().signal));
- assert.deepEqual(pack,[{sessionId:'there',messages:[2,3,4].map(seq=>({seq,role:'Assistant',text:'visible'}))}]);
+ assert.deepEqual(pack,[{sessionId:'there',messages:[1,2,3,4].map(seq=>({seq,role:'Assistant',text:'visible'}))}]);
 });
 test('reject unavailable, duplicate, self, archived and cancelled sources before access',async()=>{
  const {ctx,state}=fixture();let calls=0;
@@ -28,6 +35,16 @@ test('reject unavailable, duplicate, self, archived and cancelled sources before
  for(const ids of [[],['other'],['there','there'],['here']])await assert.rejects(read(ctx,ids,new AbortController().signal));
  await assert.rejects(read(ctx,['there'],AbortSignal.abort()));
  state.archivedSessionIds.push('there');await assert.rejects(read(ctx,['there'],new AbortController().signal));assert.equal(calls,0);
+});
+test('expanded review is bounded and synthesis can include the current source',async()=>{
+ const {ctx}=fixture();
+ ctx.remote.session.events=async request=>{
+  assert.equal(request.maxMessages,50);
+  return {ok:true,value:{records:Array.from({length:50},(_,i)=>answer(i))}};
+ };
+ const pack=JSON.parse(await read(ctx,['here'],new AbortController().signal,{earlier:true,synthesis:true}));
+ assert.equal(pack[0].messages.length,20);
+ assert.equal(pack[0].messages[0].seq,30);
 });
 test('remote denial and membership changes during read invalidate the preview',async()=>{
  const {ctx,state}=fixture();const signal=new AbortController().signal;
