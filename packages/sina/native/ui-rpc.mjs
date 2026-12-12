@@ -3,6 +3,7 @@ import { createProjectStore } from './projects.mjs';
 import { createApprovedDataAdapter } from './approved-data.mjs';
 import { openThreadStore, previewThreadMigration } from './thread-store.mjs';
 import { authorizeThreadMutation } from './thread-authorization.mjs';
+import {qualifyArtifactOwnerRoute,readArtifactEvidence} from './artifact-evidence.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 
 /** UI metadata and upload transport only. Conversation/model execution stays native. */
@@ -24,7 +25,8 @@ export function registerUiRpc(ctx,{authorizeThreadCommand}={}) {
     })());
     return workspaceStores.get(key);
   }
-  const methods = ['load', 'save', 'resolveAnalysis', 'threadCommand', 'upload', 'page', 'chart', 'requestGet', 'requestPut','projects','projectState','createProject','createChat','linkDataset','approved'];
+  let artifactGate;
+  const methods = ['artifactEvidence','load', 'save', 'resolveAnalysis', 'threadCommand', 'upload', 'page', 'chart', 'requestGet', 'requestPut','projects','projectState','createProject','createChat','linkDataset','approved'];
   const stops = methods.map(method => ctx.connection.fetch.register({
     path: `/api/sina-native/${method}`, methods: ['POST'], requestBody: 'buffered',
     async fetch(request) {
@@ -33,6 +35,12 @@ export function registerUiRpc(ctx,{authorizeThreadCommand}={}) {
         const body = await request.json(); rpcId = body.rpcId;
         if (body.type !== 'client-request' || body.method !== `sina-native/${method}` || typeof rpcId !== 'string') throw new Error('Invalid native Sina request.');
         const args = body.payload?.args;
+        if(method==='artifactEvidence'){
+          artifactGate??=qualifyArtifactOwnerRoute(ctx.connection);
+          if(!await artifactGate)throw Object.assign(new Error('Saved artifact review is unavailable on this DSH host.'),{code:'UNAVAILABLE'});
+          const value=await readArtifactEvidence(ctx.workspaceRegistry,args??{},request.signal);
+          return Response.json({type:'server-response',rpcId,result:{ok:true,value}});
+        }
         const workspace = ctx.workspaceRegistry.get(args?.workspaceId);
         if (!workspace) throw new Error('Choose an existing DSH workspace.');
         const {store,journal,threadStore,approved}=await services(workspace);
