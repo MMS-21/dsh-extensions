@@ -345,10 +345,10 @@ window.__ModuleLoader__.load({id:'@local/dsh-sina',factory(require){
   }
   function SynthesisHeaderButton({sessionId}){
    if(!useSinaHeader(sessionId))return null;
-   return h(React.Fragment,null,h('button',{type:'button',onClick:()=>synthesisOpeners.get(sessionId)?.(true),'aria-haspopup':'dialog'},'Add context'),h('button',{type:'button',title:'Chat synthesis tool','aria-label':'Chat synthesis tool','aria-haspopup':'dialog',
+   return h('button',{type:'button',title:'Use chat context','aria-label':'Use chat context','aria-haspopup':'dialog',
     onClick:()=>synthesisOpeners.get(sessionId)?.(),
     style:{display:'inline-flex',alignItems:'center',justifyContent:'center',width:32,height:32,padding:0,border:0,
-     borderRadius:7,background:'transparent',color:'inherit',cursor:'pointer'}},synthesisIcon()));
+     borderRadius:7,background:'transparent',color:'inherit',cursor:'pointer'}},synthesisIcon());
   }
   function synthesisIcon(){
    return h('svg',{width:18,height:18,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:2,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true},
@@ -420,7 +420,7 @@ window.__ModuleLoader__.load({id:'@local/dsh-sina',factory(require){
    const current=!!form?.current;
    const lifetime=React.useRef(null);
    React.useEffect(()=>{const controller=new AbortController();lifetime.current=controller;return()=>controller.abort();},[sessionId]);
-   const open=(current=false)=>{
+   const open=(current=true)=>{
     if(pending.current)return;
     const owner=(ctx.workspaces.list.getSnapshot().items||[]).find(item=>item.sessionIds.includes(sessionId));
     if(!owner){setError('This Sina chat has no DSH workspace.');return;}
@@ -434,12 +434,13 @@ window.__ModuleLoader__.load({id:'@local/dsh-sina',factory(require){
     synthesisOpeners.set(sessionId,open);
     return()=>{if(synthesisOpeners.get(sessionId)===open)synthesisOpeners.delete(sessionId);};
    },[sessionId]);
+   const dialogOpen=!!form;
    React.useEffect(()=>{
     const node=dialog.current;
-    if(!form||!node)return;
+    if(!dialogOpen||!node)return;
     node.showModal();
     return()=>node.close();
-   },[form]);
+   },[dialogOpen]);
    async function readSources(){
     if(current)return readContext(ctx,form.workspace,sessionId,selected,lifetime.current.signal,synthesisExcerpt);
     const owner=(ctx.workspaces.list.getSnapshot().items||[]).find(item=>item.workspaceId===form.workspace);
@@ -511,9 +512,16 @@ window.__ModuleLoader__.load({id:'@local/dsh-sina',factory(require){
    return h('dialog',{ref:dialog,'aria-labelledby':titleId,className:'sina-synthesis-dialog',
     onCancel:event=>{event.preventDefault();if(!busy)dismiss();}},
     h('style',null,synthesisStyles),
-    h('header',null,h('span',{className:'symbol'},synthesisIcon()),h('div',null,h('h1',{id:titleId},(current?'Add context to this chat':'Chat synthesis')),
+    h('header',null,h('span',{className:'symbol'},synthesisIcon()),h('div',null,h('h1',{id:titleId},'Use chat context'),
      h('p',null,(current?'Review excerpts before sending them to the model in this chat.':'Bring together context from existing chats to start a new, focused conversation.')))),
-    h('nav',{'aria-label':'Synthesis progress'},...['Select chats','Review context',(current?'Send to this chat':'Start chat')].map((label,index)=>{
+    h('fieldset',{disabled:busy,style:{margin:'8px 24px',border:'1px solid currentColor',borderRadius:8}},
+     h('legend',null,'Destination'),
+     ...[[true,'Add to this chat'],[false,'Start a synthesis chat']].map(([value,label])=>
+      h('label',{key:label,style:{display:'inline-flex',gap:6,marginRight:16}},
+       h('input',{type:'radio',name:titleId,checked:current===value,onChange:()=>{
+        const draft=question;open(value);setQuestion(draft);
+       }}),label))),
+    h('nav',{'aria-label':'Context review progress'},...['Select chats','Review context',(current?'Send to this chat':'Create synthesis chat')].map((label,index)=>{
      const active=index===(preview?(busy?2:1):0);
      return h('span',{key:label,'aria-current':active?'step':undefined},h('b',null,preview&&index===0?'✓':index+1),label);
     })),
@@ -541,7 +549,7 @@ window.__ModuleLoader__.load({id:'@local/dsh-sina',factory(require){
       h('div',{className:'examples'},...prompts.map(([label,prompt])=>h('button',{key:label,type:'button',className:'chip',disabled:busy,onClick:()=>setQuestion(prompt)},label))))),
     h('footer',null,h('span',null,(current?'Source chats remain unchanged.':'Original chats remain unchanged.')),
      h('div',null,button(preview?'Back':'Cancel',preview?()=>{setPreview(null);setError('');}:dismiss,busy),
-      button(busy?'Working…':preview?(current?'Send to this chat':'Start chat'):'Review excerpts',()=>void run(!!preview),busy||selected.length<(current?1:2),'primary'))));
+      button(busy?'Working…':preview?(current?'Send to this chat':'Create synthesis chat'):'Review excerpts',()=>void run(!!preview),busy||selected.length<(current?1:2),'primary'))));
   }
   function SinaWorkflows({sessionId}) {
    const dialog=React.useRef(null);
