@@ -431,6 +431,7 @@ window.__ModuleLoader__.load({id:'@local/dsh-sina',factory(require){
     if(pending.current)return;
     const owner=(ctx.workspaces.list.getSnapshot().items||[]).find(item=>item.sessionIds.includes(sessionId));
     if(!owner){setError('This Sina chat has no DSH workspace.');return;}
+    const sessions=ctx.sessions.list.getSnapshot().byId||{};
     const options=owner.sessionIds.filter(id=>eligibleContext(ctx,owner.workspaceId,sessionId,id,!current))
      .map((id,index)=>({id,title:sessions[id]?.projectionValues?.title||sessions[id]?.title||id,label:'Entry '+String(index+1).padStart(2,'0')}));
     setError('');setSearch('');setMessageSearch('');setQuestion('');setEarlier(false);setExcluded([]);setSelected(current?[]:options.some(item=>item.id===sessionId)?[sessionId]:[]);setPreview(null);setForm({workspace:owner.workspaceId,options,current});
