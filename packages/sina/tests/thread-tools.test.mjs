@@ -2,6 +2,19 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { threadTools } from '../native/thread-tools.mjs';
 
+test('opt-in owner facade receives exact calls and does not enable other operations', async () => {
+  const exec={signal:new AbortController().signal};
+  const page={items:[],hasMore:true};
+  let live={list(call){assert.equal(call,exec);return page;},read(call,target){assert.equal(call,exec);assert.equal(target,'source');return page;}};
+  const tools=Object.fromEntries(threadTools({getOwnerReads:()=>live}).map(tool=>[tool.name,tool]));
+  assert.deepEqual(tools.sina_thread_list.parameters.properties,{});
+  assert.deepEqual(await tools.sina_thread_list.execute({},exec),{ok:true,value:page});
+  assert.deepEqual(await tools.sina_thread_read.execute({sessionId:'source'},exec),{ok:true,value:page});
+  assert.equal((await tools.sina_thread_latest.execute({},exec)).error.code,'UNAVAILABLE');
+  live=undefined;
+  assert.equal((await tools.sina_thread_read.execute({sessionId:'source'},exec)).error.code,'UNAVAILABLE');
+});
+
 test('thread tools expose strict bounded schemas and typed UNAVAILABLE results', async () => {
   const calls=[];
   const tools=threadTools({capabilities:{membership:{state:'unverified'}},handlers:{list:()=>calls.push('called')}});
