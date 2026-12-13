@@ -41,4 +41,8 @@ Verification on Node 24.14.0: `node --disable-warning=ExperimentalWarning --test
 
 Second host commit `e802efaa260ef186654dbb228359e235bde0cd89` binds the proven model step to a lease for the exact tool execution object and token. The pipeline starts the lease immediately before a qualifying direct tool body and clears it on exit. Expiry and cancellation invalidate lookups before the body settles; nested executions and missing step provenance are excluded. The two lease tests and the two initial provenance tests passed together on Node 24.14.0. `node --check` and `git diff --check` passed. This tests the local lease logic, not the full host dispatch path or cross-workspace authorization.
 
-Remaining: run the host build with its supported Node/pnpm toolchain; exercise prompt, inbox and tool-dispatch integration; then implement and qualify the workspace-authorized list/read service that consumes this live proof. Only then may Sina enable the capability.
+Third host commit `17f21bb7311fd1c572aaedd92a8e830350fce703` adds the public event projection for the read service. It accepts append events only, returns attributed user text and settled assistant text with native sequence IDs, and drops internal prompts, reasoning, raw tool records and explicitly private content. Each message is bounded and indicates truncation. All six focused tests passed on the host-pinned Node 24.22.3. This projection is not yet exposed by a service.
+
+Host qualification setup: Node 24.22.3 and pnpm 11.28.5 were verified via npm-provided executables, without modifying the installed runtime. A separate full-source qualification checkout for `e802efaa` was started for the frozen workspace install and DSH inbox tests.
+
+Remaining: finish host build and integration qualification, then wire the workspace-authorized list/read service to the live proof and public projection. Only then may Sina enable the capability.
