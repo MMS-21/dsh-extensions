@@ -45,4 +45,6 @@ Third host commit `17f21bb7311fd1c572aaedd92a8e830350fce703` adds the public eve
 
 Host qualification setup: Node 24.22.3 and pnpm 11.28.5 were verified via npm-provided executables, without modifying the installed runtime. A separate full-source qualification checkout for `e802efaa` was started for the frozen workspace install and DSH inbox tests.
 
-Remaining: finish host build and integration qualification, then wire the workspace-authorized list/read service to the live proof and public projection. Only then may Sina enable the capability.
+Host commits `ff905867435bc97afb73fff6041186a918dc58aa` and `a51db81d2b4924c57c1d30814e47f375a169ad51` add the first host-only `listAuthorizedThreads` and `readPublicThread` methods. They derive origin from the leased tool body, enforce unique workspace membership, exclude archived sessions, bind opaque cursors to the call and target, and recheck membership and cancellation after I/O. No Remote endpoint or Sina capability was enabled.
+
+Eight focused tests passed on pinned Node, including foreign reads, copied/wrong-target cursors, revocation and cancellation. The four affected host projects passed targeted `tsc-compat -b` on `a51db81d`. Frozen dependency installation succeeded; running the inbox suites could not load the Typert generator dependency in the filtered install. A retry explicitly includes that generator. These are not a packaged DSH qualification. Next: complete integration and expose only the narrow scoped facade to Sina.
