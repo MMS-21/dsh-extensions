@@ -32,3 +32,11 @@ First slice: explicitly authenticated desktop owner, same workspace, direct mode
 | Cancellation, tool settlement, or wrong-scope token | No read or result release |
 
 Host tests should cover admission and step-to-call propagation as well as negative cases; Sina then verifies same-workspace allowed and cross-workspace denied in an isolated packaged DSH run. A source review or fixture alone does not qualify the installed host.
+
+## Local implementation checkpoint
+
+Host branch `sina/owner-prompt-provenance`, commit `cec973e7ee5d4b9e4954b14d05ea1495ced1ad70` (not published upstream), implements admission and initial step association only. The controller checks the live RPC peer for an explicit owner before recording an in-process admission. The admission is scoped to the exact Session and message ID, single-use, time-limited, and not serialized. The model loop associates it with the initial tool declaration snapshot only when the accepted decision still starts with the claimed message and carries no further user or retry inputs. This association is **not an access grant**.
+
+Verification on Node 24.14.0: `node --disable-warning=ExperimentalWarning --test packages/core/agent/tests/owner-prompt-provenance.spec.ts` passed 2/2 (distinct queued messages, single use, wrong session, mixed claims and dropped admission). Changed host sources parsed and `git diff --check` passed. Full host typecheck/build and packaged integration are not yet qualified; the sparse checkout lacks workspace dependencies and the local Node version is below the upstream engine requirement. No installed host was modified.
+
+Remaining: run the host build with its supported Node/pnpm toolchain, exercise prompt admission and the actual inbox path in an integration test, bind provenance to the exact live execution token with settlement/cancellation invalidation, and implement the workspace-authorized list/read service. Only then may Sina enable the capability.
