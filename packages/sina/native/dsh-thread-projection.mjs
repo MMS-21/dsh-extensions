@@ -22,6 +22,8 @@ export function projectDshThreads(records, { sessionId, branchFromId, strict = f
     }
     events.push(event);
   }
+  // Native DSH forks retain source event data, including the original artifact owner.
+  const inheritedUntil = events.findLast(event => event.type === 'session/end-seed' && event.data?.inherited === true)?.seq ?? -1;
   const turns = new Map();
   const charts = new Map();
   const reports = new Map();
@@ -222,7 +224,7 @@ export function projectDshThreads(records, { sessionId, branchFromId, strict = f
         parentNodeId = id;
         continue;
       }
-      if (!artifact?.id || (!linked && artifact.origin?.sessionId !== sessionId) ||
+      if (!artifact?.id || (!linked && artifact.origin?.sessionId !== sessionId && !(artifact.origin?.sessionId && event.seq < inheritedUntil)) ||
           !(typeof artifact.chartSpec?.chart_type === 'string' || ['bar', 'line', 'scatter'].includes(artifact.kind))) continue;
       const id = `${sessionId}:chart:${linked ? 'link-' + event.seq + ':' : ''}${artifact.id}`;
       charts.set(id, { id, parentNodeId: turn.id, createdAt: event.seq, artifact, preview: result.preview });

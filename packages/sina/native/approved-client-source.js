@@ -793,8 +793,14 @@ window.__ModuleLoader__.load({id:'@local/dsh-sina',factory(require){
      if(!owner)throw new Error('The selected result is no longer in a DSH workspace.');
      workspaceId=owner.workspaceId;
      const resolved=await rpc('resolveAnalysis',{sessionId:source.sessionId});
-     if(!resolved.analysisKey)throw new Error('This native session has no resolved Sina analysis; the branch was not created.');
      if(resolved.canonical)throw new Error('Canonical thread updates require the qualified thread writer; the branch was not created.');
+     if(resolved.status==='unbound'){
+      // Native-only results have no Sina graph to update; preserve lineage through DSH's own fork.
+      const child=unwrap(await ctx.remote.session.fork({sessionId:source.sessionId,atSeq:source.atSeq}));
+      ctx.uiWorkspace.openSession(child.sessionId);
+      return;
+     }
+     if(!resolved.analysisKey)throw new Error('This native session has no resolved Sina analysis; the branch was not created.');
      const saved=resolved.analysis||{threads:[],revision:0};
      const threads=[...saved.threads];
      if(!threads.some(row=>row.sessionId===source.sessionId))threads.push({sessionId:source.sessionId,title:'Analysis'});

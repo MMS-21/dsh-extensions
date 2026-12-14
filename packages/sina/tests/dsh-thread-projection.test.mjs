@@ -69,6 +69,19 @@ test('unrelated chart output and internal messages do not enter the thread', () 
   assert.deepEqual(finished.threads, []);
 });
 
+test('a native fork projects the original chart from its inherited prefix only', () => {
+  const artifact = { id: 'original', kind: 'line', origin: { sessionId: 'parent' }, dataset: { version: 'pinned' } };
+  const result = (seq, chart) => ({ seq, type: 'tool/result', data: { turn: 1, message: { content: [{ type: 'text', text: JSON.stringify({ artifact: chart }) }] } } });
+  const projection = projectDshThreads([
+    { seq: 1, type: 'turn/start', data: { turn: 1 } },
+    result(2, artifact),
+    { seq: 3, type: 'session/end-seed', data: { inherited: true } },
+    result(4, { ...artifact, id: 'unrelated' }),
+  ], { sessionId: 'child' });
+  assert.equal(projection.charts.length, 1);
+  assert.deepEqual(projection.charts[0].artifact, artifact);
+});
+
 test('DSH-injected system reminder is excluded from the visible prompt', () => {
   const records = [
     { seq: 1, type: 'turn/start', data: { turn: 1 } },
