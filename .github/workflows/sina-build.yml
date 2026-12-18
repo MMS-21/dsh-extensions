@@ -20,11 +20,11 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: '24.14.0'
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: microsoft/data-formulator
           ref: 8fbe65f3e0111d94d70a0955ce0104dd3bef5ed5
