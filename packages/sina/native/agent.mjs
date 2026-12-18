@@ -37,6 +37,7 @@ export function apply(ctx) {
         if (deny.length) stops.push(scoped.tools.restrict({ deny }));
         const registered=[...analyticsTools(scoped.workspaceRegistry, scoped.tools,
           request => scoped.get?.('userQuestions')?.ask(request)),...threadTools({
+          getOwnerReads:()=>scoped.get?.('ownerThreadReadsV1'),
           capabilities:THREAD_CAPABILITIES.capabilities,capabilityProvider:threadService.getCapabilities,handlers:threadService.handlers,authorize:threadService.authorize,
         })];
         for (const tool of registered) stops.push(scoped.tools.register(tool));
